@@ -150,6 +150,28 @@ class TestWhatsAppMessage(IntegrationTestCase):
         self.assertEqual(sent_data["type"], "text")
         self.assertEqual(sent_data["text"]["body"], "Hello from test")
 
+    def test_a_text_whose_links_are_all_signed_in_pages_goes_without_preview(self):
+        """WhatsApp builds a link's preview as a logged-out visitor: a Desk link read «Login»."""
+        from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_message.whatsapp_message import wants_link_preview
+
+        site = frappe.utils.get_url()
+        self.assertTrue(wants_link_preview("Tu equipo está listo"))
+        self.assertFalse(wants_link_preview(f"Revisa {site}/crm/gastos/factura/ACC-PINV-0001"))
+        self.assertFalse(wants_link_preview(f"«{site}/app/purchase-invoice/X»."))
+        self.assertTrue(wants_link_preview(f"Mira {site}/productos/pantalla"))
+        self.assertTrue(wants_link_preview(f"{site}/app/x y https://tienda.example.com/p/1"))
+        self.wamid = "wamid.test_outgoing_desk_link"
+        frappe.get_doc({
+            "doctype": "WhatsApp Message",
+            "type": "Outgoing",
+            "to": "919900112255",
+            "message": f"Borrador: {site}/crm/gastos/factura/ACC-PINV-0001",
+            "message_type": "Manual",
+            "content_type": "text",
+            "whatsapp_account": "Test WA Msg Account",
+        }).insert(ignore_permissions=True)
+        self.assertIs(self._sent()["text"]["preview_url"], False)
+
     def test_outgoing_text_message_with_plus_number(self):
         """Test that + is stripped from phone numbers."""
         self.wamid = "wamid.test_plus_1"

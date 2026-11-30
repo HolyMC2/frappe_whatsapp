@@ -1,6 +1,9 @@
 # Copyright (c) 2022, Shridhar Patil and contributors
 # For license information, please see license.txt
 import json
+import re
+from urllib.parse import urlparse
+
 import frappe
 from frappe import _, throw
 from frappe.model.document import Document
@@ -8,6 +11,28 @@ from frappe.model.document import Document
 from frappe_whatsapp import template_vars, transport
 from frappe_whatsapp.template_transport import document_source, quick_reply_payloads
 from frappe_whatsapp.utils import get_whatsapp_account, format_number
+
+# pages of this site that answer a logged-out visitor with the login page
+SIGNED_IN_PATHS = ("/app", "/desk", "/crm", "/printview", "/private/", "/api/")
+_URL = re.compile(r"https?://[^\s<>«»\"'()]+")
+
+
+def wants_link_preview(body):
+    """False when every link in `body` is a signed-in page of this site. WhatsApp builds a
+    link's preview as a logged-out visitor, so a Desk or Muelle link read «Login»."""
+    urls = _URL.findall(body or "")
+    if not urls:
+        return True
+    host = (urlparse(frappe.utils.get_url()).hostname or "").lower()
+    for url in urls:
+        parts = urlparse(url)
+        if (parts.hostname or "").lower() != host:
+            return True
+        path = parts.path or "/"
+        if not any(path == p.rstrip("/") or path.startswith(p.rstrip("/") + "/") for p in SIGNED_IN_PATHS):
+            return True
+    return False
+
 
 class WhatsAppMessage(Document):
     def onload(self):
@@ -180,7 +205,7 @@ class WhatsAppMessage(Document):
                     "emoji": self.message,
                 }
             elif self.content_type == "text":
-                data["text"] = {"preview_url": True, "body": self.message}
+                data["text"] = {"preview_url": wants_link_preview(self.message), "body": self.message}
 
             elif self.content_type == "audio":
                 data["audio"] = {"link": link}
