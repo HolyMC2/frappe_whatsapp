@@ -20,7 +20,8 @@
 #
 # Pins: CRM_REF is the CRM commit this app ships with. The bridge imports
 # crm.api.outbox_bridge, so both must move together; bump it with the CRM pin.
-# requests and Werkzeug match Frappe v16.34.0's pins.
+# requests, Werkzeug and phonenumbers match Frappe v16.60.2's pins (the version
+# the bench ships); channel.py imports phonenumbers, which Frappe brings.
 #
 # Not here, on purpose: the IntegrationTestCase and SQL suites. They need a site:
 # `bench run-tests --app frappe_whatsapp`.
@@ -44,7 +45,7 @@ permissions:
   contents: read
 
 env:
-  CRM_REF: ed9e8dc236ca229d525f552f691edc5648d7c6de
+  CRM_REF: 378a88d65f35cadd0982e18bcc63bac04d531ad9
 
 jobs:
   checks:
@@ -79,7 +80,7 @@ jobs:
       - name: Install tooling
         run: |
           python -m pip install --upgrade pip
-          pip install ruff==0.14.14 pytest==8.3.4 requests==2.33.1 Werkzeug==3.1.6
+          pip install ruff==0.14.14 pytest==8.3.4 requests==2.33.1 Werkzeug==3.1.9 phonenumbers==9.0.44
 
       - name: Ruff — syntax and undefined names
         run: python -m ruff check --select E9,F63,F7,F82,F821 frappe_whatsapp tests
