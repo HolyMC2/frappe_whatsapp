@@ -1,7 +1,8 @@
 """Final WhatsApp message scope for both transport entry points.
 
 Admin/media edges remain separate. Read/presence effects have no trustworthy
-recipient in this generic seam and are held until an exact-message adapter exists.
+recipient in this generic seam: they pass only under the exact-message grant that
+crm's conversation_signals lends to native_signals, and are held otherwise.
 """
 
 from contextlib import ExitStack, contextmanager
@@ -182,6 +183,28 @@ def _account(account, account_id, version):
         raise LegacySendBlocked("legacy_account_scope_invalid")
 
 
+_SIGNAL_KEYS = {"messaging_product", "status", "message_id", "typing_indicator"}
+
+
+def _signal(account, body, route):
+    """A read or typing body under CRM's exact signal grant for this account and message."""
+    account_id, version = route
+    if (set(body) - _SIGNAL_KEYS or body.get("messaging_product") != "whatsapp"
+            or body.get("status") != "read" or not isinstance(body.get("message_id"), str)
+            or body.get("typing_indicator", {"type": "text"}) != {"type": "text"}):
+        raise LegacySendBlocked("legacy_action_recipient_unverified")
+    kind = "typing" if "typing_indicator" in body else "read"
+    try:
+        from crm.api.conversation_signals import granted_signal
+        grant = granted_signal()
+    except Exception:
+        grant = None
+    if (not isinstance(grant, tuple) or len(grant) != 7 or grant[1:3] != ("WhatsApp", account_id)
+            or grant[4:6] != (kind, body["message_id"])):
+        raise LegacySendBlocked("legacy_action_recipient_unverified")
+    _account(account, account_id, version)
+
+
 @contextmanager
 def guard_transport_send(account, method, url, *, data=None, json_body=None, params=None, files=None):
     """Yield frozen JSON bytes for message POSTs, None for unrelated operations."""
@@ -197,7 +220,11 @@ def guard_transport_send(account, method, url, *, data=None, json_body=None, par
         raise LegacySendBlocked()
     body, frozen = _body(json_body if json_body is not None else data)
     if set(body) & {"status", "sender_action", "typing_indicator"}:
-        raise LegacySendBlocked("legacy_action_recipient_unverified")
+        # Read and presence effects pass only for the exact message CRM granted
+        # (native_signals); any other one stays held.
+        _signal(account, body, route)
+        yield frozen
+        return
     peer, kind = body.get("to"), body.get("type")
     if (body.get("messaging_product") != "whatsapp" or not isinstance(peer, str)
             or not re.fullmatch(r"[0-9]{1,40}", peer) or not isinstance(kind, str) or kind not in KINDS

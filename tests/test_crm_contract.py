@@ -24,6 +24,8 @@ APP = pathlib.Path(__file__).resolve().parents[1] / "frappe_whatsapp"
 # Imports the bridge and the outbox depend on; the scan must keep finding them.
 EXPECTED_IMPORTS = {
     ("crm.api.conversation_activity", "internal_apply_customer_activity"),
+    ("crm.api.conversation_signals", "granted_signal"),
+    ("crm.api.conversation_signals", "require_signal"),
     ("crm.api.outbox", "require_dispatch"),
     ("crm.api.outbox_bridge", "governing_conversation"),
     ("crm.api.outbox_bridge", "queue_transcript"),
