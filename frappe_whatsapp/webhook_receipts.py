@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from datetime import timedelta
 
 import frappe
@@ -19,6 +20,18 @@ MAX_ATTEMPTS = 8
 LEASE_SECONDS = 300
 MAX_EVENTS = 1000
 MAX_PAYLOAD = 128 * 1024
+# A person's message rides `short` (one consumer on Muelle cells). The sent,
+# delivered and read statuses that follow every outgoing message are bookkeeping
+# (their order is kept by rank in _apply_message_status), so they ride `default`
+# and a message never queues behind them (docomexico 2026-12-01: an answer to the
+# assistant waited 10 s behind four statuses).
+MESSAGE_QUEUE = "short"
+STATUS_QUEUE = "default"
+# Messages Meta delivered that no worker has consumed yet, per sender: a domain app
+# asks before it says «still missing…» to someone whose next message is on its way.
+INBOUND_KEY = "meta_inbound_pending::{}"
+INBOUND_TTL = 300
+INBOUND_FRESH = 120
 
 
 class ReceiptError(RuntimeError):
@@ -71,6 +84,8 @@ def record_events(events: list[dict]) -> list[str]:
     if not ready():
         raise ReceiptError("receipt_schema_unavailable")
     names = []
+    kinds = {}
+    senders = {}
     for values in sorted(prepared, key=lambda value: value["event_key"]):
         name = values["event_key"]
         point = "meta_receipt_" + frappe.generate_hash(length=10)
@@ -82,17 +97,81 @@ def record_events(events: list[dict]) -> list[str]:
             if not frappe.db.sql(f"SELECT name FROM `tab{DOCTYPE}` WHERE name=%s FOR UPDATE", name):
                 raise
         names.append(name)
+        kinds[name] = values["event_type"]
+        sender = _sender(values)
+        if sender:
+            senders[name] = sender
     if names:
         # No exception can turn an already committed HTTP receipt into lost work.
-        frappe.db.after_commit.add(lambda: enqueue_receipts(tuple(dict.fromkeys(names))))
+        def after_commit():
+            _mark_inbound(senders)
+            enqueue_receipts(tuple(dict.fromkeys(names)), kinds)
+
+        frappe.db.after_commit.add(after_commit)
     return names
 
 
-def enqueue_receipts(names):
+def _sender(values):
+    """The WhatsApp sender of a message receipt (a status or another event: None)."""
+    if values.get("provider") != "WhatsApp" or values.get("event_type") != "message":
+        return None
+    try:
+        payload = json.loads(values["payload"]) if isinstance(values["payload"], str) else values["payload"]
+        sender = payload["change"]["value"]["messages"][0]["from"]
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+    return sender if isinstance(sender, str) and sender else None
+
+
+def _mark_inbound(senders):
+    try:
+        for name, sender in senders.items():
+            key = INBOUND_KEY.format(sender)
+            frappe.cache.hset(key, name, time.time())
+            frappe.cache.expire_key(key, INBOUND_TTL)
+    except Exception:
+        pass  # a hint only: the receipt and its job do not depend on it
+
+
+def _unmark_inbound(row):
+    try:
+        sender = _sender({"provider": row.provider, "event_type": row.event_type, "payload": row.payload})
+        if sender:
+            frappe.cache.hdel(INBOUND_KEY.format(sender), row.name)
+    except Exception:
+        pass
+
+
+def pending_messages_from(sender, fresh=INBOUND_FRESH):
+    """How many messages from this WhatsApp sender arrived in the last `fresh`
+    seconds and no worker has consumed yet. A hint for replies that would be
+    stale by the time they arrive; 0 when unknown."""
+    try:
+        entries = frappe.cache.hgetall(INBOUND_KEY.format(str(sender))) or {}
+    except Exception:
+        return 0
+    now = time.time()
+    return sum(1 for at in entries.values() if isinstance(at, (int, float)) and now - at <= fresh)
+
+
+def queue_for(event_type):
+    return STATUS_QUEUE if event_type == "status" else MESSAGE_QUEUE
+
+
+def enqueue_receipts(names, kinds=None):
+    """`kinds`: each receipt's event_type (read from the table when not given)."""
+    kinds = dict(kinds or {})
+    missing = [name for name in names if name not in kinds]
+    if missing:
+        try:
+            kinds.update(frappe.db.sql(
+                f"SELECT name, event_type FROM `tab{DOCTYPE}` WHERE name IN %s", (tuple(missing),)))
+        except Exception:
+            pass  # unknown kinds keep the message queue
     for name in names:
         try:
             frappe.enqueue("frappe_whatsapp.webhook_receipts.run_receipt", receipt_name=name,
-                           queue="short", job_id="meta-receipt:" + name,
+                           queue=queue_for(kinds.get(name)), job_id="meta-receipt:" + name,
                            deduplicate=True, timeout=LEASE_SECONDS)
         except Exception:
             frappe.logger("frappe_whatsapp").warning("meta_receipt_enqueue_deferred")
@@ -162,6 +241,7 @@ def run_receipt(receipt_name):
         "lease_until": now + timedelta(seconds=LEASE_SECONDS), "next_attempt_at": None,
         "reason_code": None}, update_modified=False)
     frappe.db.commit()  # worker boundary: durable evidence before any enrichment
+    claimed = row
     old_receipt = frappe.flags.get("meta_webhook_receipt")
     old_replay = frappe.flags.get("meta_webhook_replay")
     try:
@@ -200,6 +280,8 @@ def run_receipt(receipt_name):
     finally:
         frappe.flags.meta_webhook_receipt = old_receipt
         frappe.flags.meta_webhook_replay = old_replay
+        # consumed (or failed and scheduled): no longer a message on its way
+        _unmark_inbound(claimed)
 
 
 def sweep():
@@ -207,9 +289,9 @@ def sweep():
     if not ready():
         return
     now = now_datetime()
-    rows = frappe.db.sql(f"""SELECT name FROM `tab{DOCTYPE}`
+    rows = frappe.db.sql(f"""SELECT name, event_type FROM `tab{DOCTYPE}`
         WHERE (attempts < %s OR state = 'Processing') AND state IN ('Pending','Failed','Processing')
         AND (next_attempt_at IS NULL OR next_attempt_at <= %s)
         AND (state != 'Processing' OR lease_until IS NULL OR lease_until <= %s)
         ORDER BY creation LIMIT 200""", (MAX_ATTEMPTS, now, now), as_dict=True)
-    enqueue_receipts([row.name for row in rows])
+    enqueue_receipts([row.name for row in rows], {row.name: row.event_type for row in rows})

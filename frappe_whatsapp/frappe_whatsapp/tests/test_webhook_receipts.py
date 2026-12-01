@@ -109,6 +109,41 @@ class TestWebhookReceipts(unittest.TestCase):
             receipts.enqueue_receipts(names)
         self.assertEqual(frappe.db.get_value(receipts.DOCTYPE, names[0], "state"), "Pending")
 
+    def test_statuses_ride_default_so_a_message_never_waits_behind_them(self):
+        names = receipts.record_events([event("fictional-msg"), event("fictional-status", event_type="status")])
+        with patch.object(frappe, "enqueue") as enqueue:
+            receipts.enqueue_receipts(names)  # kinds read back from the table
+        queues = {call.kwargs["receipt_name"]: call.kwargs["queue"] for call in enqueue.call_args_list}
+        kinds = dict(frappe.db.sql(f"SELECT name, event_type FROM `tab{receipts.DOCTYPE}` WHERE name IN %s",
+                                   (tuple(names),)))
+        self.assertEqual({kinds[name]: queue for name, queue in queues.items()},
+                         {"message": "short", "status": "default"})
+
+    def test_after_commit_marks_the_sender_until_a_worker_consumes_it(self):
+        sender = "5210000000001"
+        incoming = event("fictional-incoming", payload={"change": {"value": {"messages": [{"from": sender}]}}})
+        names = receipts.record_events([incoming, event("fictional-out", event_type="status")])
+        frappe.cache.delete_value(receipts.INBOUND_KEY.format(sender))
+        self.assertEqual(receipts.pending_messages_from(sender), 0)
+        with patch.object(frappe, "enqueue") as enqueue:
+            frappe.db.after_commit._functions[-1]()  # what runs once the request commits
+        self.assertEqual(enqueue.call_count, 2)
+        self.assertEqual(receipts.pending_messages_from(sender), 1)  # the status names nobody
+        self.assertEqual(receipts.pending_messages_from("5210000000002"), 0)
+        row = frappe.db.get_value(receipts.DOCTYPE, names[0] if frappe.db.get_value(
+            receipts.DOCTYPE, names[0], "event_type") == "message" else names[1],
+            ["name", "provider", "event_type", "payload"], as_dict=True)
+        receipts._unmark_inbound(row)
+        self.assertEqual(receipts.pending_messages_from(sender), 0)
+
+    def test_a_stale_mark_stops_counting(self):
+        sender = "5210000000003"
+        key = receipts.INBOUND_KEY.format(sender)
+        frappe.cache.delete_value(key)
+        frappe.cache.hset(key, "fictional-old", 1.0)  # a worker that died long ago
+        self.assertEqual(receipts.pending_messages_from(sender), 0)
+        frappe.cache.delete_value(key)
+
     def test_all_message_and_status_atoms_are_retained(self):
         data = payload()
         value = data['entry'][0]['changes'][0]['value']
