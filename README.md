@@ -141,10 +141,12 @@ Build interactive forms using WhatsApp's native Flow Builder. Flows provide a ri
 
 **Flows data endpoint** (`/api/method/frappe_whatsapp.frappe_whatsapp.api.flow_endpoint.handle_flow_request`):
 POST only. It answers a request only when its `X-Hub-Signature-256` matches the app secret of exactly one
-active Live WhatsApp Account (else HTTP 432, Meta's code for a failed signature), and only for a
-`flow_token` this site sent from that app's account (else 427). It keeps no endpoint private key, so a
-payload Meta encrypted is answered 421 and not read. Error Log records the error class and a hash of
-the flow token, never the request body.
+app among the active Live WhatsApp Accounts (else HTTP 432, Meta's code for a failed signature), and only for a
+`flow_token` this site sent from a live account of that app (else 427). Meta's signature has no nonce
+or timestamp, so a byte-identical copy of a signed request is accepted again and can only re-apply
+answers already given for that token. It keeps no endpoint private key, so a payload Meta encrypted is
+answered 421 and not read. Error Log records the error class and a hash of the flow token, never the
+request body.
 
 **Supported Field Types:**
 - TextInput, TextArea

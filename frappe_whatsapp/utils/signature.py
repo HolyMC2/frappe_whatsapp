@@ -51,8 +51,13 @@ def expected_signature(secret: str, body: bytes) -> str:
     return _PREFIX + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
 
 
+def well_formed(header) -> bool:
+    """True when `header` has Meta's `sha256=<64 lowercase hex>` shape; says nothing about the secret."""
+    return isinstance(header, str) and re.fullmatch(r"sha256=[0-9a-f]{64}", header) is not None
+
+
 def is_valid(body: bytes, header: str | None, secrets: list[str]) -> bool:
-    if not isinstance(header, str) or not re.fullmatch(r"sha256=[0-9a-f]{64}", header):
+    if not well_formed(header):
         return False
     return any(hmac.compare_digest(expected_signature(secret, body), header) for secret in secrets)
 

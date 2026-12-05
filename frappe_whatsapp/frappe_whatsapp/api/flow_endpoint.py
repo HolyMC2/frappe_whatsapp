@@ -7,8 +7,10 @@ Meta signs every request to a Flows endpoint with the secret of the app the flow
 (`X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body>`). The signature is checked against
 the live WhatsApp Accounts' app secrets on the raw bytes, before the body is parsed; anything
 else is answered 432, Meta's code for a failed signature, and reads or writes nothing. A signed
-request must then name a `flow_token` this site sent from the signing app's account, or it is
-answered 427, Meta's code for a token that is no longer valid.
+request must then name a `flow_token` this site sent from an account of the signing app, or it is
+answered 427, Meta's code for a token that is no longer valid. Meta's signature carries no nonce or
+timestamp, so a byte-identical copy of a signed request is accepted again: it can only re-apply
+answers already given for that token.
 
 Meta also encrypts the payload with the endpoint's public key. This site keeps no endpoint
 private key, so an encrypted payload is answered 421 (cannot decrypt) and flows that need a data
@@ -46,7 +48,7 @@ def handle_flow_request():
     if request is None or request.method != "POST":
         return _status(BAD_SIGNATURE)
     header = request.headers.get(signature._HEADER)
-    if not isinstance(header, str) or not header.startswith(signature._PREFIX):
+    if not signature.well_formed(header):
         return _status(BAD_SIGNATURE)
     body = request.get_data()
     if not isinstance(body, bytes) or not body or len(body) > signature.MAX_BODY_BYTES:
@@ -126,19 +128,20 @@ def handle_back(data):
 
 
 def signing_accounts(body, header):
-    """Names of the live WhatsApp Accounts whose app signed `body`; () unless exactly one app did.
+    """Names of every live WhatsApp Account of the app whose secret signed `body`; () unless exactly one app did.
 
-    Secret reuse across different app IDs is an ambiguous trust configuration, as for the
-    messages webhook (utils/signature.py)."""
-    apps, names = set(), []
-    for account in signature._accounts():
-        if (account.get("status") != "Active" or (account.get("mode") or "Live") != "Live"
-                or not account.get("app_id")):
-            continue
-        if verify_signature(body, header, signature._secret(account)):
-            apps.add(str(account.app_id))
-            names.append(account.name)
-    return tuple(names) if len(apps) == 1 else ()
+    As for the messages webhook (utils/signature.py), the signature proves the app, so each live
+    account of that app is in scope whatever secret it stores, and a secret shared by two app IDs
+    is an ambiguous trust configuration that signs nothing."""
+    live = [account for account in signature._accounts()
+            if account.get("status") == "Active" and (account.get("mode") or "Live") == "Live"
+            and account.get("app_id")]
+    apps = {str(account.app_id) for account in live
+            if verify_signature(body, header, signature._secret(account))}
+    if len(apps) != 1:
+        return ()
+    (app,) = apps
+    return tuple(account.name for account in live if str(account.app_id) == app)
 
 
 def sent_flow(flow_token, accounts):

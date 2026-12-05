@@ -149,7 +149,7 @@ class TestFlowEndpointSignature(unittest.TestCase):
             with self.subTest(header=header):
                 self.call(self.exchange(), header=header)
                 self.assertEqual(self.status(), flow_endpoint.BAD_SIGNATURE)
-                self.assert_untouched()
+                self.assert_untouched(accounts_read=False)
 
     def test_wrong_secret_is_refused_without_write(self):
         self.call(self.exchange(), secret="attacker")
@@ -183,7 +183,20 @@ class TestFlowEndpointSignature(unittest.TestCase):
         self.assertEqual(self.status(), flow_endpoint.BAD_SIGNATURE)
         self.assert_untouched()
 
-    def test_replayed_token_the_site_never_sent_is_refused_without_write(self):
+    def test_every_live_account_of_the_signing_app_is_in_scope(self):
+        # The signature proves the app; a sibling number of that app with a blank or stale secret
+        # still owns its tokens, as for the messages webhook. Another app's or an inactive one's do not.
+        self.accounts = [account(), account("Cuenta A2", secret=""), account("Cuenta A3", secret="vieja"),
+                         account("Cuenta A4").update(status="Inactive"),
+                         account("Cuenta B", "app-b", "fictional-app-secret-b")]
+        self.sent = [("flow-token-of-a2", "Cuenta A2")]
+        self.record.flow_token = "flow-token-of-a2"
+        self.assertEqual(self.call(self.exchange("flow-token-of-a2")), {"data": {}})
+        self.assertEqual(self.record.saves, [True])
+        self.assertEqual(self.get_all.call_args.kwargs["filters"]["whatsapp_account"],
+                         ["in", ["Cuenta A", "Cuenta A2", "Cuenta A3"]])
+
+    def test_token_the_site_never_sent_is_refused_without_write(self):
         self.record.flow_token = "flow-token-never-sent"
         self.assertIsNone(self.call(self.exchange("flow-token-never-sent")))
         self.assertEqual(self.status(), flow_endpoint.TOKEN_NOT_VALID)
@@ -405,7 +418,7 @@ class TestFlowEndpointOnSite(IntegrationTestCase):
         self.assertEqual(self.record.last_screen, "DATOS")
         self.assertEqual(self.call({"version": "3.0", "action": "ping"}), (200, {"data": {"status": "active"}}))
 
-    def test_replayed_token_changes_nothing(self):
+    def test_token_the_site_never_sent_changes_nothing(self):
         self.assertEqual(self.call(self.exchange("flow-never-sent"))[0], flow_endpoint.TOKEN_NOT_VALID)
         self.assert_unchanged()
 
