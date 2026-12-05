@@ -290,9 +290,11 @@ class WhatsAppMessage(Document):
                 if flow_mode:
                     data["interactive"]["action"]["parameters"]["mode"] = flow_mode
 
-                # Add flow token - generate one if not provided (required by WhatsApp)
-                flow_token = self.flow_token or frappe.generate_hash(length=16)
-                data["interactive"]["action"]["parameters"]["flow_token"] = flow_token
+                # Add flow token - generate one if not provided (required by WhatsApp). It stays on
+                # the message: the Flows endpoint answers only tokens this site sent.
+                if not self.flow_token:
+                    self.flow_token = frappe.generate_hash(length=16)
+                data["interactive"]["action"]["parameters"]["flow_token"] = self.flow_token
 
             try:
                 self.notify(data)

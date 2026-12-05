@@ -20,6 +20,8 @@ TIMEOUT = (5, 20)
 RESPONSE_DEADLINE_SECONDS = 30
 _MEDIA = {"image", "audio", "video", "document"}
 _TYPES = _MEDIA | {"text", "reaction", "template", "interactive"}
+# WhatsApp Message.flow_token is a Data field; a longer token is sent but not kept on the row.
+FLOW_TOKEN_FIELD_MAX = 140
 
 
 class _Invalid(ValueError):
@@ -417,6 +419,10 @@ def project_accepted(intent, payload, *, name, whatsapp_account, reference_docty
         values.update(content_type="reaction", message=content.get("emoji", ""), reply_to_message_id=content.get("message_id"))
     elif kind == "interactive":
         values.update(content_type="interactive", message=(content.get("body") or {}).get("text", ""))
+        token = ((content.get("action") or {}).get("parameters") or {}).get("flow_token")
+        if content.get("type") == "flow" and isinstance(token, str) and len(token) <= FLOW_TOKEN_FIELD_MAX:
+            # The Flows endpoint answers only tokens this site sent (api/flow_endpoint.sent_flow).
+            values["flow_token"] = token
     if payload.get("context"):
         values.update(is_reply=1, reply_to_message_id=payload["context"].get("message_id"))
     if frappe.db.has_column("WhatsApp Message", "doco_sent_by_type"):

@@ -1,80 +1,102 @@
 # Copyright (c) 2025, Shridhar Patil and contributors
 # For license information, please see license.txt
 
-import json
+"""Meta's WhatsApp Flows data endpoint, answered only for requests Meta signed.
+
+Meta signs every request to a Flows endpoint with the secret of the app the flow belongs to
+(`X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body>`). The signature is checked against
+the live WhatsApp Accounts' app secrets on the raw bytes, before the body is parsed; anything
+else is answered 432, Meta's code for a failed signature, and reads or writes nothing. A signed
+request must then name a `flow_token` this site sent from the signing app's account, or it is
+answered 427, Meta's code for a token that is no longer valid.
+
+Meta also encrypts the payload with the endpoint's public key. This site keeps no endpoint
+private key, so an encrypted payload is answered 421 (cannot decrypt) and flows that need a data
+endpoint are not served here; flows sent with `flow_action: navigate` never call it and their
+answers arrive through the messages webhook (`nfm_reply`).
+
+Error Log gets the error class and a hash of the flow token, never the request body.
+
+Endpoint URL to configure in Meta:
+https://your-site.com/api/method/frappe_whatsapp.frappe_whatsapp.api.flow_endpoint.handle_flow_request
+"""
+
 import hashlib
-import hmac
+import json
+
 import frappe
-from frappe import _
+
+from frappe_whatsapp.native_outbox import FLOW_TOKEN_FIELD_MAX
+from frappe_whatsapp.utils import signature
+
+# HTTP codes Meta defines for a Flows endpoint.
+CANNOT_DECRYPT = 421
+TOKEN_NOT_VALID = 427
+BAD_SIGNATURE = 432
+ENCRYPTED_KEYS = ("encrypted_flow_data", "encrypted_aes_key", "initial_vector")
+# A longer token was never stored on a WhatsApp Message, so this site never sent it.
+TOKEN_MAX = FLOW_TOKEN_FIELD_MAX
+LOG_TITLE = "WhatsApp Flow Endpoint"
 
 
-@frappe.whitelist(allow_guest=True)
+@frappe.whitelist(allow_guest=True, methods=["POST"])
 def handle_flow_request():
-    """
-    Handle WhatsApp Flow data exchange requests.
+    """Answer one Flows endpoint request from Meta (ping, INIT, data_exchange, BACK)."""
+    request = getattr(frappe, "request", None)
+    if request is None or request.method != "POST":
+        return _status(BAD_SIGNATURE)
+    header = request.headers.get(signature._HEADER)
+    if not isinstance(header, str) or not header.startswith(signature._PREFIX):
+        return _status(BAD_SIGNATURE)
+    body = request.get_data()
+    if not isinstance(body, bytes) or not body or len(body) > signature.MAX_BODY_BYTES:
+        return _status(BAD_SIGNATURE)
+    accounts = signing_accounts(body, header)
+    if not accounts:
+        return _status(BAD_SIGNATURE)
 
-    This endpoint receives requests from WhatsApp when a flow needs data
-    or when a user completes a flow.
-
-    Endpoint URL to configure in Meta:
-    https://your-site.com/api/method/frappe_whatsapp.frappe_whatsapp.api.flow_endpoint.handle_flow_request
-    """
     try:
-        # Get request data
-        if frappe.request.method == "GET":
-            # Health check - WhatsApp pings this to verify endpoint
-            return {"status": "ok"}
+        data = json.loads(body)
+    except (ValueError, UnicodeError):
+        return _status(400)
+    if not isinstance(data, dict):
+        return _status(400)
+    if any(key in data for key in ENCRYPTED_KEYS):
+        _log("EncryptedFlowRequest", None)
+        return _status(CANNOT_DECRYPT)
 
-        # POST request - actual flow data
-        data = frappe.request.get_json()
+    try:
+        return _answer(data, accounts)
+    except Exception as exc:
+        frappe.db.rollback()
+        _log(type(exc).__name__, data.get("flow_token"))
+        return _status(500)
 
-        if not data:
-            frappe.throw(_("No data received"))
 
-        # Log the request for debugging
-        frappe.log_error(
-            f"WhatsApp Flow Request:\n{json.dumps(data, indent=2)}",
-            "WhatsApp Flow Endpoint"
-        )
+def _answer(data, accounts):
+    action = data.get("action")
+    if action == "ping":
+        return {"data": {"status": "active"}}
 
-        # Get action type
-        action = data.get("action")
+    sent = sent_flow(data.get("flow_token"), accounts)
+    if sent is None:
+        return _status(TOKEN_NOT_VALID)
 
-        if action == "ping":
-            # Health check
-            return {
-                "data": {
-                    "status": "active"
-                }
-            }
+    form_data = data.get("data")
+    if _is_error_notice(form_data):
+        return {"data": {"acknowledged": True}}
+    if action == "INIT":
+        return handle_init(sent.flow_token, data.get("screen"), data)
+    if action == "data_exchange":
+        return handle_data_exchange(data, sent)
+    if action == "BACK":
+        return handle_back(data)
+    return {"data": {}}
 
-        if action == "INIT":
-            # Initial data request when flow opens
-            flow_token = data.get("flow_token")
-            screen_id = data.get("screen")
 
-            return handle_init(flow_token, screen_id, data)
-
-        if action == "data_exchange":
-            # Data exchange during flow navigation
-            return handle_data_exchange(data)
-
-        if action == "BACK":
-            # User pressed back button
-            return handle_back(data)
-
-        # Default response
-        return {
-            "data": {}
-        }
-
-    except Exception as e:
-        frappe.log_error(f"Flow endpoint error: {str(e)}", "WhatsApp Flow Error")
-        return {
-            "data": {
-                "error": str(e)
-            }
-        }
+def _is_error_notice(form_data):
+    """Meta reporting an error the flow showed: `data` holds only `error` and `error_message`."""
+    return isinstance(form_data, dict) and "error" in form_data and set(form_data) <= {"error", "error_message"}
 
 
 def handle_init(flow_token, screen_id, data):
@@ -88,20 +110,9 @@ def handle_init(flow_token, screen_id, data):
     }
 
 
-def handle_data_exchange(data):
-    """Handle data exchange requests during flow."""
-    flow_token = data.get("flow_token")
-    screen = data.get("screen")
-    form_data = data.get("data", {})
-
-    # Process the form data
-    # You can save it, validate it, or fetch additional data
-
-    # Log flow data for processing
-    if flow_token:
-        save_flow_data(flow_token, screen, form_data)
-
-    # Return next screen data or completion
+def handle_data_exchange(data, sent):
+    """Keep one screen's answers for the flow `sent` (the outgoing message that carried the token)."""
+    save_flow_data(sent, data.get("screen"), data.get("data") or {})
     return {
         "data": {}
     }
@@ -114,35 +125,71 @@ def handle_back(data):
     }
 
 
-def save_flow_data(flow_token, screen, form_data):
-    """Save flow data for later processing."""
-    try:
-        # Create or update a record to store flow data
-        existing = frappe.db.exists("WhatsApp Flow Data", {"flow_token": flow_token})
+def signing_accounts(body, header):
+    """Names of the live WhatsApp Accounts whose app signed `body`; () unless exactly one app did.
 
-        if existing:
-            doc = frappe.get_doc("WhatsApp Flow Data", existing)
-            current_data = json.loads(doc.data or "{}")
-            current_data.update(form_data)
-            doc.data = json.dumps(current_data)
-            doc.last_screen = screen
-            doc.save(ignore_permissions=True)
-        else:
-            # If WhatsApp Flow Data doctype doesn't exist, just log
-            frappe.log_error(
-                f"Flow Token: {flow_token}\nScreen: {screen}\nData: {json.dumps(form_data)}",
-                "WhatsApp Flow Data"
-            )
-    except Exception as e:
-        frappe.log_error(f"save_flow_data error: {str(e)}")
+    Secret reuse across different app IDs is an ambiguous trust configuration, as for the
+    messages webhook (utils/signature.py)."""
+    apps, names = set(), []
+    for account in signature._accounts():
+        if (account.get("status") != "Active" or (account.get("mode") or "Live") != "Live"
+                or not account.get("app_id")):
+            continue
+        if verify_signature(body, header, signature._secret(account)):
+            apps.add(str(account.app_id))
+            names.append(account.name)
+    return tuple(names) if len(apps) == 1 else ()
 
 
-def verify_signature(payload, signature, app_secret):
-    """Verify the request signature from WhatsApp."""
-    expected_signature = hmac.new(
-        app_secret.encode(),
-        payload.encode(),
-        hashlib.sha256
-    ).hexdigest()
+def sent_flow(flow_token, accounts):
+    """The outgoing WhatsApp Message that carried `flow_token` from one of `accounts`, or None."""
+    if not isinstance(flow_token, str) or not flow_token or len(flow_token) > TOKEN_MAX or not accounts:
+        return None
+    rows = frappe.get_all(
+        "WhatsApp Message",
+        filters={"type": "Outgoing", "flow_token": flow_token, "whatsapp_account": ["in", list(accounts)]},
+        fields=["name", "whatsapp_account", "flow", "flow_token"],
+        order_by="creation desc",
+        limit=1,
+    )
+    return rows[0] if rows else None
 
-    return hmac.compare_digest(signature, expected_signature)
+
+def save_flow_data(sent, screen, form_data):
+    """Merge one screen's answers into the WhatsApp Flow Data record kept for the sent flow's token.
+
+    `sent` is the outgoing message `sent_flow` matched for a signed request, the only way here:
+    the write skips permissions because Meta, not a signed-in user, is calling. A site without a
+    WhatsApp Flow Data DocType, or without a record for the token, keeps nothing. Returns the
+    record's name when it was written.
+    """
+    if not sent or not sent.get("flow_token") or not isinstance(form_data, dict):
+        return None
+    if not frappe.db.exists("DocType", "WhatsApp Flow Data"):
+        return None
+    name = frappe.db.exists("WhatsApp Flow Data", {"flow_token": sent.flow_token})
+    if not name:
+        return None
+    doc = frappe.get_doc("WhatsApp Flow Data", name)
+    current = doc.data if isinstance(doc.data, dict) else json.loads(doc.data or "{}")
+    current.update(form_data)
+    doc.data = json.dumps(current)
+    doc.last_screen = screen
+    doc.save(ignore_permissions=True)
+    return doc.name
+
+
+def verify_signature(payload, header, app_secret):
+    """True when `header` is Meta's `sha256=<hex>` signature of the raw `payload` under `app_secret`."""
+    if isinstance(payload, str):
+        payload = payload.encode()
+    return bool(app_secret) and signature.is_valid(payload, header, [app_secret])
+
+
+def _status(code):
+    frappe.local.response["http_status_code"] = code
+
+
+def _log(error_class, flow_token):
+    token = hashlib.sha256(flow_token.encode()).hexdigest()[:16] if isinstance(flow_token, str) and flow_token else "-"
+    frappe.log_error(title=LOG_TITLE, message=f"{error_class}; flow_token sha256 {token}")
