@@ -18,6 +18,12 @@ def run_server_script_for_doc_event(doc, event):
     if frappe.flags.in_uninstall:
         return
 
+    # A Data Import run with «Don't Send Emails» sends no notices either, as
+    # Frappe's own Notification skips imports: one template message per
+    # imported row would reach every customer in the sheet.
+    if frappe.flags.in_import and frappe.flags.mute_emails:
+        return
+
     notification = get_notifications_map().get(
         doc.doctype, {}
     ).get(EVENT_MAP[event], None)
