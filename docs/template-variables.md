@@ -116,7 +116,7 @@ All 20 business templates had `field_names` empty.
 
 Every sender above calls the contract; the api values and the manual text for
 the same (template, record) are identical (`taller/tests/test_wa_template_vars.py`,
-`crm/tests/test_whatsapp_channel.py`, `frappe_whatsapp/…/tests/test_template_vars.py`).
+`crm/tests/test_whatsapp_channel.py`, `frappe_whatsapp/…/tests/test_site_outbound.py` `TestTemplateVars`).
 Behaviour kept byte-identical where it was correct: Taller's explicit values,
 storefront positional values and fillers, abandoned/restock/coupon strings.
 Deliberate changes: Taller manual mode prefills the status template (when the

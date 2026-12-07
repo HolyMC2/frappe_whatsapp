@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const source = fs.readFileSync(path.join(__dirname, '../doctype/whatsapp_account/whatsapp_account.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, '../frappe_whatsapp/frappe_whatsapp/doctype/whatsapp_account/whatsapp_account.js'), 'utf8');
 
 function fixture() {
     const handlers = [], calls = [], messages = [], buttons = {}, routes = [];

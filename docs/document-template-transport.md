@@ -77,9 +77,8 @@ Use `live` to avoid turning simulated or historical traffic into real actions.
 
 ## Verification
 
-The app-local `tests/test_template_transport.py` and `tests/test_button_payloads.py`
-use provider/DB doubles. The root `tests/` collectors run those same suites without
-Frappe. They cover PDF upload and link building, pre-send guards, native handoff,
+`TestTemplateTransport` and `TestButtonPayloads` in the root `tests/test_inbound.py`
+use provider/DB doubles and run without Frappe in the land gate. They cover PDF upload and link building, pre-send guards, native handoff,
 existing freeform sends, webhook JSON fixtures, legacy labels/interactive ids,
 and `sn:` / `doc:` payload round trips into the existing hook.
 

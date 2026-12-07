@@ -21,7 +21,7 @@ import frappe
 from crm.api import conversations as control
 from frappe_whatsapp import transport
 from frappe_whatsapp.legacy_outbox import LegacySendBlocked
-from frappe_whatsapp.frappe_whatsapp.tests.test_native_outbox import Response
+from frappe_whatsapp.frappe_whatsapp.tests.fakes import Response
 
 SITE = "meta-reliability-test-20260910.lab.xoloitzcuintles.com"
 

@@ -1,4 +1,11 @@
-"""Read-only health boundary: provider doubles and rollback-only SQL evidence."""
+"""Read-only health boundary: provider doubles and rollback-only SQL evidence.
+
+Merged here: test_channel.py, test_ticket_number.py, test_flow_builder.py.
+- test_channel: One site-wide WhatsApp channel: API when connected, wa.me otherwise, never both.
+- test_ticket_number: The shop's WhatsApp on its tickets: learned from Meta's messages, typed number first, switchable.
+- test_flow_builder: A caller's field spec as WhatsApp Flow rows: Meta limits, screen ids, no Meta call.
+"""
+
 import json
 import unittest
 import uuid
@@ -7,7 +14,15 @@ from unittest.mock import Mock, patch
 import frappe
 
 from frappe_whatsapp import account_health as health
-from frappe_whatsapp.frappe_whatsapp.tests.test_native_outbox import Response
+from frappe_whatsapp.frappe_whatsapp.tests.fakes import Response
+from urllib.parse import unquote
+
+from frappe_whatsapp import channel
+from frappe_whatsapp.patches import unify_channel_mode
+
+from frappe_whatsapp import flow_builder
+
+
 
 
 class TestAccountHealth(unittest.TestCase):
@@ -187,70 +202,174 @@ class TestAccountHealth(unittest.TestCase):
         self.assertEqual(self.view(True)["check"]["state"], "verified")
 
 
-class TestAccountHealthSQL(unittest.TestCase):
-    def setUp(self):
-        self.point = "health_" + frappe.generate_hash(length=10)
-        frappe.db.savepoint(self.point)
-        self.addCleanup(lambda: frappe.db.rollback(save_point=self.point))
-        self.enterContext(patch.object(frappe, "session", frappe._dict(user="Administrator")))
-        self.http = self.enterContext(patch.object(health.transport, "raw"))
-        self.suffix = str(uuid.uuid4().int)[:24]
-        self.phone, self.waba, self.app = self.suffix + "1", self.suffix + "2", self.suffix + "3"
-        self.account = frappe.get_doc({"doctype": "WhatsApp Account", "account_name": "health-fixture-" + self.suffix,
-            "phone_id": self.phone, "business_id": self.waba, "app_id": self.app, "mode": "Demo", "status": "Inactive", "version": "v25.0"}).insert(ignore_permissions=True)
 
-    def receipt(self, account_id, *, app_id=None, provider="WhatsApp", kind="message", state="Pending"):
-        from frappe_whatsapp.webhook_receipts import _prepare
-        values = _prepare({"provider": provider, "account_id": account_id, "app_id": app_id or self.app,
-            "event_type": kind, "event_id": frappe.generate_hash(length=20), "payload": {"private": "do not return message contents"}})
-        values["state"] = state
-        doc = frappe.get_doc(values); doc.name = values["event_key"]; doc.db_insert()
 
-    def test_exact_phone_app_counts_and_bounded_waba_observations_without_payload(self):
-        self.receipt(self.phone)
-        self.receipt(self.phone, state="Failed")
-        self.receipt(self.phone, app_id=self.app + "4", state="Failed")
-        self.receipt(self.phone, provider="Messenger", state="Failed")
-        self.receipt(self.phone + "9", state="Failed")
-        for _ in range(12): self.receipt(self.waba, kind="phone_number_quality_update", state="Ignored")
-        self.receipt(self.waba, kind="message_template_status_update", app_id=self.app + "4")
-        result = health.get_health(self.account.name, str(self.account.modified))
-        self.assertEqual(result["phone_receipts"]["total"], 2)
-        self.assertEqual(result["phone_receipts"]["backlog"], 1)
-        self.assertEqual(result["phone_receipts"]["failed"], 1)
-        self.assertEqual(result["waba_receipts"]["total"], 12)
-        self.assertEqual(len(result["waba_observations"]), 10)
-        self.assertTrue(all(row["phone_mapping"] == "unverified" and row["interpretation"] == "unsupported_order_unverified" for row in result["waba_observations"]))
-        self.assertNotIn("do not return message contents", json.dumps(result))
-        self.assertEqual(result["check"]["state"], "not_checked")
-        self.http.assert_not_called()
+class TestResolveMode(unittest.TestCase):
+	def resolve(self, mode, ready):
+		values = {"channel_mode": mode}
+		with patch.object(channel, "_setting", side_effect=values.get), \
+			patch.object(channel, "api_ready", return_value=ready):
+			return channel.resolve_mode()
 
-    def test_real_modified_guard_rejects_stale_browser_and_demo_never_calls_provider(self):
-        with self.assertRaises(frappe.ValidationError): health.check_phone(self.account.name, "2000-01-01 00:00:00")
-        result = health.check_phone(self.account.name, str(self.account.modified))
-        self.assertEqual(result["check"]["state"], "demo_no_remote")
-        self.http.assert_not_called()
+	def test_auto_follows_the_connected_account(self):
+		self.assertEqual(self.resolve("Auto", True), "api")
+		self.assertEqual(self.resolve("Auto", False), "manual")
 
-    def test_outbox_unknown_count_has_exact_phone_provider_scope(self):
-        for account_id, provider, state in ((self.phone, "WhatsApp", "Unknown"), (self.phone, "WhatsApp", "Failed"),
-            (self.phone, "Messenger", "Unknown"), (self.phone + "8", "WhatsApp", "Unknown")):
-            frappe.get_doc({"doctype": "CRM Outbound Intent", "name": uuid.uuid4().hex * 2,
-                "provider": provider, "account_id": account_id, "state": state}).db_insert()
-        result = health.get_health(self.account.name, str(self.account.modified))
-        self.assertEqual(result["outbox"]["unknown"], 1)
-        self.assertEqual(result["outbox"]["failed"], 1)
-        self.assertEqual(result["outbox"]["backlog"], 0)
-        self.http.assert_not_called()
+	def test_unset_mode_behaves_as_auto(self):
+		self.assertEqual(self.resolve(None, True), "api")
+		self.assertEqual(self.resolve(None, False), "manual")
 
-    def test_real_role_revocation_beats_cached_manager_role(self):
-        user = "health-" + self.suffix + "@example.invalid"
-        doc = frappe.get_doc({"doctype": "User", "name": user, "email": user, "first_name": "Health fixture", "enabled": 1})
-        doc.db_insert()
-        role = frappe.get_doc({"doctype": "Has Role", "parent": user, "parenttype": "User", "parentfield": "roles", "role": "System Manager"})
-        role.db_insert()
-        frappe.session.user = user
-        health._manager()
-        frappe.db.delete("Has Role", {"name": role.name})
-        with patch.object(frappe, "get_roles", return_value=["System Manager"]):
-            with self.assertRaises(frappe.PermissionError): health.get_health(self.account.name, str(self.account.modified))
-        self.http.assert_not_called()
+	def test_override_wins_over_a_connected_account(self):
+		self.assertEqual(self.resolve("Manual", True), "manual")
+		self.assertEqual(self.resolve("Off", True), "off")
+
+	def test_api_needs_an_active_default_account(self):
+		with patch.object(channel, "_setting", return_value=None), \
+			patch("frappe_whatsapp.utils.outgoing_default", return_value=None):
+			self.assertFalse(channel.api_ready())
+		with patch.object(channel, "_setting", return_value="Cuenta"), \
+			patch.object(channel.frappe.db, "get_value", return_value="Inactive"):
+			self.assertFalse(channel.api_ready())
+
+
+
+
+class TestDigitsAndLinks(unittest.TestCase):
+	def test_national_number_gets_the_region_code(self):
+		self.assertEqual(channel.wa_digits("55 1234 5678", "MX"), "525512345678")
+
+	def test_legacy_mobile_prefix_is_folded(self):
+		self.assertEqual(channel.wa_digits("+52 1 55 1234 5678", "MX"), "525512345678")
+		self.assertEqual(channel.wa_digits("5215512345678", "MX"), "525512345678")
+
+	def test_explicit_foreign_number_is_kept(self):
+		self.assertEqual(channel.wa_digits("+1 415 555 2671", "MX"), "14155552671")
+
+	def test_unusable_numbers_return_none(self):
+		for raw in (None, "", "abc", "12345"):
+			self.assertIsNone(channel.wa_digits(raw, "MX"), raw)
+
+	def test_link_encodes_the_prefill(self):
+		url = channel.wa_link("525512345678", "Folio RO-1 & listo?")
+		self.assertTrue(url.startswith("https://wa.me/525512345678?text="))
+		self.assertEqual(unquote(url.split("text=", 1)[1]), "Folio RO-1 & listo?")
+		self.assertEqual(channel.wa_link("525512345678"), "https://wa.me/525512345678")
+
+
+
+
+class _Meta:
+	def has_field(self, fieldname):
+		return fieldname in ("display_phone_number", "print_on_tickets")
+
+
+
+
+class TestDisplayNumber(unittest.TestCase):
+	def test_meta_metadata_gives_the_number(self):
+		self.assertEqual(channel.display_number({"display_phone_number": "+52 669 197 7032"}), "+52 669 197 7032")
+		self.assertEqual(channel.display_number({"display_phone_number": "15550001111"}), "15550001111")
+
+	def test_anything_else_is_ignored(self):
+		for metadata in (None, {}, {"display_phone_number": ""}, {"display_phone_number": 52669},
+				{"display_phone_number": "llámanos"}, {"display_phone_number": "+52 669 <b>1</b>"}):
+			self.assertIsNone(channel.display_number(metadata), metadata)
+
+
+
+
+class TestRememberDisplayNumber(unittest.TestCase):
+	def setUp(self):
+		self.account = frappe._dict(name="Tienda", display_phone_number="")
+
+	def test_a_new_number_is_stored_once(self):
+		with patch.object(frappe, "get_meta", return_value=_Meta()), patch.object(frappe.db, "set_value") as write:
+			channel.remember_display_number(self.account, {"display_phone_number": "+52 669 197 7032"})
+			channel.remember_display_number(self.account, {"display_phone_number": "+52 669 197 7032"})
+		write.assert_called_once_with("WhatsApp Account", "Tienda", "display_phone_number", "+52 669 197 7032",
+			update_modified=False)
+
+	def test_no_number_no_write(self):
+		with patch.object(frappe.db, "set_value") as write:
+			channel.remember_display_number(self.account, {"phone_number_id": "123"})
+		write.assert_not_called()
+
+
+
+
+class TestTicketNumber(unittest.TestCase):
+	def run_with(self, settings, account_number: str | None = "+52 1 669 197 7032"):
+		def setting(fieldname):
+			return settings.get(fieldname)
+
+		with patch.object(channel, "_setting", side_effect=setting), \
+				patch.object(channel, "site_region", return_value="MX"), \
+				patch.object(frappe, "get_meta", return_value=_Meta()), \
+				patch.object(frappe.db, "get_value", return_value=account_number):
+			return channel.ticket_number()
+
+	def test_the_connected_account_number_prints_in_international_format(self):
+		self.assertEqual(self.run_with({"default_outgoing_account": "Tienda"}), "+52 669 197 7032")
+
+	def test_the_number_the_shop_typed_wins(self):
+		self.assertEqual(self.run_with({"default_outgoing_account": "Tienda", "shop_whatsapp_number": "669 111 2233"}),
+			"+52 669 111 2233")
+
+	def test_switched_off_prints_nothing(self):
+		self.assertEqual(self.run_with({"default_outgoing_account": "Tienda", "print_on_tickets": 0}), "")
+
+	def test_no_number_yet_prints_nothing(self):
+		self.assertEqual(self.run_with({"default_outgoing_account": "Tienda"}, account_number=None), "")
+
+
+
+
+class TestFlowRows(unittest.TestCase):
+	def spec(self, *fields, screens=None):
+		return {"flow_name": "Quote", "screens": screens or [{"title": "Your details", "fields": list(fields)}]}
+
+	def test_last_screen_is_terminal_and_ids_are_letters(self):
+		spec = self.spec(
+			screens=[
+				{"title": "One", "fields": [{"name": "a", "type": "TextInput", "label": "A"}]},
+				{"title": "Empty", "fields": []},
+				{"title": "Two", "fields": [{"name": "b", "type": "OptIn", "label": "B"}]},
+			]
+		)
+		screens, fields = flow_builder._rows(spec)
+		self.assertEqual([s["screen_id"] for s in screens], ["SCREEN_A", "SCREEN_B"])
+		self.assertEqual([s["terminal"] for s in screens], [0, 1])
+		self.assertEqual([f["screen"] for f in fields], ["SCREEN_A", "SCREEN_B"])
+		self.assertEqual(flow_builder._screen_id(26), "SCREEN_AA")
+
+	def test_long_label_is_clipped_and_kept_as_helper(self):
+		label = "What is the best phone number to reach you?"
+		_screens, fields = flow_builder._rows(self.spec({"name": "phone", "type": "TextInput", "label": label, "required": True}))
+		self.assertLessEqual(len(fields[0]["label"]), flow_builder.LABEL_LIMITS["TextInput"])
+		self.assertEqual(fields[0]["helper_text"], label)
+		self.assertEqual(fields[0]["required"], 1)
+
+	def test_dropdown_options_are_bounded(self):
+		options = [{"id": f"o{i}", "title": "x" * 50} for i in range(250)]
+		_screens, fields = flow_builder._rows(self.spec({"name": "pick", "type": "Dropdown", "label": "Pick", "options": options}))
+		stored = json.loads(fields[0]["options"])
+		self.assertEqual(len(stored), flow_builder.OPTION_LIMIT)
+		self.assertTrue(all(len(o["title"]) <= flow_builder.OPTION_TITLE_LIMIT for o in stored))
+
+	def test_invalid_specs_are_refused(self):
+		for spec in (
+			self.spec(),
+			self.spec({"name": "x", "type": "PhotoPicker", "label": "X"}),
+			self.spec({"name": "bad name", "type": "TextInput", "label": "X"}),
+			self.spec({"name": "pick", "type": "Dropdown", "label": "Pick", "options": []}),
+		):
+			with self.assertRaises(frappe.ValidationError):
+				flow_builder._rows(spec)
+
+	def test_spec_hash_is_order_insensitive_for_keys(self):
+		self.assertEqual(flow_builder.spec_hash({"a": 1, "b": [1, 2]}), flow_builder.spec_hash({"b": [1, 2], "a": 1}))
+		self.assertNotEqual(flow_builder.spec_hash({"a": 1}), flow_builder.spec_hash({"a": 2}))
+
+
+if __name__ == "__main__":
+    unittest.main()

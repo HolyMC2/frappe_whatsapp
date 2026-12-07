@@ -9,22 +9,23 @@
 #      undefined names, f-string and assert mistakes) over the app and tests.
 #      Not a full lint: a gate that is red on arrival teaches people to ignore it.
 #   2. `compileall` on CPython 3.14, the interpreter the bench runs.
-#   3. The bench-free suite in tests/:
-#      - the app's own site-free unit classes (tests/test_existing_bench_free.py);
-#      - focused tests for the wa_id echo fix (1f3707c) and the native send
-#        bridge (43b1b33);
-#      - a contract test that binds every call this app makes into CRM against
+#   3. The bench-free suite in tests/ (docs/TESTING.md):
+#      - test_inbound.py, test_outbound.py, test_accounts.py: every unit class
+#        that needs no site (webhook signatures, the Flows endpoint, the native
+#        outbox, transport, document window, account health, channel);
+#      - test_crm_contract.py binds every call this app makes into CRM against
 #        the pinned CRM source below.
 #      tests/_frappe_stub.py stands in for Frappe and raises on any call a test
 #      did not patch. A skipped or empty suite fails the job.
+#   4. The WhatsApp Account form's Desk script under node (tests/test_account_health_actions.js).
 #
 # Pins: CRM_REF is the CRM commit this app ships with. The bridge imports
 # crm.api.outbox_bridge, so both must move together; bump it with the CRM pin.
 # requests, Werkzeug and phonenumbers match Frappe v16.60.2's pins (the version
 # the bench ships); channel.py imports phonenumbers, which Frappe brings.
 #
-# Not here, on purpose: the IntegrationTestCase and SQL suites. They need a site:
-# `bench run-tests --app frappe_whatsapp`.
+# Not here, on purpose: the site suites (frappe_whatsapp/frappe_whatsapp/tests/
+# test_site_*.py). They need a site: `bench run-tests --app frappe_whatsapp`.
 #
 # No `paths:` filter on purpose: a required check that a path filter skips
 # reports nothing.
@@ -103,3 +104,6 @@ jobs:
           if not counts["tests"] or counts["skipped"]:
               sys.exit("A skipped or empty bench-free suite proves nothing: check the pinned CRM checkout.")
           PY
+
+      - name: Desk script harness
+        run: node tests/test_account_health_actions.js
