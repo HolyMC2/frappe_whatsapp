@@ -246,7 +246,8 @@ For detailed documentation, visit [https://shridarpatil.github.io/frappe_whatsap
 
 ## Contributing
 
-Contributions are welcome! Please feel free to submit a Pull Request.
+Contributions are welcome! Please feel free to submit a Pull Request. How to run the tests a change
+touches, and all of them: [docs/TESTING.md](docs/TESTING.md).
 
 ## License
 

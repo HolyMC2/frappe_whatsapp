@@ -10,7 +10,12 @@ python -m pytest -q tests/test_inbound.py -k <words of the test name>    # no be
 node tests/test_account_health_actions.js                                  # the WhatsApp Account form script
 lane test <slug> --profile muelle-hq -- \
   bench --site {site} run-tests --module frappe_whatsapp.frappe_whatsapp.tests.test_site_inbound
+lane test <slug> --profile muelle-hq --changed                            # the site modules your lane changed
 ```
+
+`--changed` takes the site modules the lane's diff touches (no lease when there are none); a change
+to app code names its area's `test_site_*` module (table below). A lease skips `bench migrate`
+unless the lane changes what a migrate applies.
 
 | Bench-free (`tests/`) | What it proves |
 |---|---|
