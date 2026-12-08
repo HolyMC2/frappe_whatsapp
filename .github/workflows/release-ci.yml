@@ -107,3 +107,8 @@ jobs:
 
       - name: Desk script harness
         run: node tests/test_account_health_actions.js
+
+      # What the change adds stays free of slop: history in comments, long docstrings, new docs,
+      # swallowed errors. The second command is the check's own tests.
+      - name: Slop — what the change adds
+        run: python scripts/ci/check_slop.py && python -m pytest -q -p no:cacheprovider scripts/ci/test_check_slop.py
