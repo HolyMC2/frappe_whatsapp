@@ -1,29 +1,4 @@
-"""FCRM conversation contract — webhook + multi-account routing.
-
-Complements the existing utils/test_webhook.py (which already covers GET verify,
-POST text/reaction/reply/button, and sent/delivered/read status). This file adds
-the MULTI-ACCOUNT + failure-mode contract that regressions actually hide in:
-
-  * inbound routed to the MATCHING WhatsApp Account by metadata.phone_number_id
-    when several accounts exist,
-  * an unknown phone_number_id drops the message (never mis-attributes it),
-  * a `failed` status callback records failure_reason from errors[] (doco
-    2026-07-11: video sends failed with no trace),
-  * a status callback for a message this DB never stored is dropped quietly,
-  * WhatsApp Account default in/out flags are mutually exclusive.
-
-All outbound HTTP is mocked (make_post_request is patched) so a downstream
-auto-reply can never reach live Meta with the broken lab token.
-
-Merged here: test_webhook_receipts.py, test_receipt_pipeline.py, test_demo_inbound.py, test_private_inbound_media.py, test_coexistence.py, test_customer_activity.py, test_flow_endpoint.py.
-- test_webhook_receipts: Real SQL receipt identity, caller-transaction isolation and batch decomposition.
-- test_receipt_pipeline: Actual signed admission and receipt worker; SQL commit checkpoints stay isolated.
-- test_demo_inbound: Tests for frappe_whatsapp.demo — synthetic inbound for Demo accounts.
-- test_private_inbound_media: ARC-S2.1 / D5: the public→private migration of existing WhatsApp media.
-- test_coexistence: Raw signed coexistence envelopes and actual projections; provider sends forbidden.
-- test_customer_activity: WA atom-to-control seam with bounded trusted receipt doubles.
-- test_flow_endpoint: The WhatsApp Flows endpoint answers only POSTs Meta signed, and writes only for a token this site sent.
-"""
+"""FCRM conversation contract — webhook + multi-account routing."""
 
 # Copyright (c) 2025, Shridhar Patil and Contributors
 # See license.txt
@@ -520,8 +495,7 @@ class TestWebhookEndpoint(IntegrationTestCase):
         self.assertEqual(msg.conversation_id, "conv_456")
 
     def test_webhook_post_template_status_update(self):
-        """Template status updates have no metadata.phone_number_id; the handler
-        must still route them to update_status. Regression for PR #231."""
+        """Template status updates have no metadata.phone_number_id; the handler must still route them to update_status."""
         template_id = "webhook_ep_tmpl_id_status"
         template_name = "ep_status_template-en"
 
@@ -706,7 +680,6 @@ class TestWebhookRouting(IntegrationTestCase__conversation_webhook):
 
 			return webhook()
 
- # --- GET handshake ---
 
 	def test_get_handshake_echoes_challenge_for_matching_account(self):
 		resp = self._get(_VT_B, challenge="echo-me-42")
@@ -717,7 +690,6 @@ class TestWebhookRouting(IntegrationTestCase__conversation_webhook):
 		with self.assertRaises(frappe.ValidationError):
 			self._get("no-such-verify-token")
 
- # --- POST inbound routing by phone_number_id (multi-account) ---
 
 	def test_inbound_routes_to_matching_account_by_phone_id(self):
 		self._post(_text_payload(_PID_B, "5215551234501", "wamid.conv_wh_route_b"))
@@ -733,9 +705,7 @@ class TestWebhookRouting(IntegrationTestCase__conversation_webhook):
 		self.assertEqual(ma.whatsapp_account, self.acct_a)
 
 	def test_unknown_phone_id_creates_no_message_even_with_a_default(self):
-		"""Audit H2: an unmatched phone_id must NOT fall back to the default account
-		(that cross-attributes inbound to the wrong shop). Even with a default present,
-		the inbound is dropped."""
+		"""Audit H2: an unmatched phone_id must NOT fall back to the default account (that cross-attributes inbound to the wrong shop)."""
 		_account("Conv WH Default", "conv_wh_default_pid", "conv_wh_default_vt", incoming=1, outgoing=1)
 		with self.assertRaises(frappe.PermissionError):
 			self._post(_text_payload("phone_id_no_account", "5215551234599", "wamid.conv_wh_unknown"))
@@ -743,7 +713,6 @@ class TestWebhookRouting(IntegrationTestCase__conversation_webhook):
 		 frappe.db.exists("WhatsApp Message", {"message_id": "wamid.conv_wh_unknown"})
 		)
 
- # --- malformed payloads (audit L1) ---
  # (media-ingestion resilience, audit H1, lives in TestWebhookMedia below)
 
 	def test_empty_entry_arrays_do_not_500(self):
@@ -752,11 +721,9 @@ class TestWebhookRouting(IntegrationTestCase__conversation_webhook):
 		self._post({"entry": []})
 		self._post({"entry": [{"changes": []}]})
 
- # --- status callbacks ---
 
 	def test_failed_status_records_failure_reason(self):
-		"""A failed send must persist Meta's errors[] so the failure is diagnosable
-		(doco 2026-07-11: video sends failed silently)."""
+		"""A failed send must persist Meta's errors[] so the failure is diagnosable."""
 		msg = frappe.get_doc(
 		 {
 		  "doctype": "WhatsApp Message",
@@ -821,8 +788,7 @@ def _image_payload(phone_id, sender, msg_id, caption="", extra_messages=None):
 
 
 class TestWebhookMedia(IntegrationTestCase__conversation_webhook):
-	"""H1 regression guard: inbound media must NEVER be silently lost, and a media
-	fetch failure must never abort the batch (webhook 200s to Meta → no retry)."""
+	"""H1 regression guard: inbound media must NEVER be silently lost, and a media fetch failure must never abort the batch (webhook 200s to Meta → no retry)."""
 
 	def setUp(self):
 		self.acct_a = _account(_A, _PID_A, _VT_A)
@@ -906,7 +872,7 @@ class TestWebhookMedia(IntegrationTestCase__conversation_webhook):
 		)
 
 	def test_inbound_media_is_private(self):
-		"""Customer media is never reachable by a public /files/ URL (ARC-S2.1)."""
+		"""Customer media is never reachable by a public /files/ URL."""
 		meta_resp = MagicMock()
 		meta_resp.status_code = 200
 		meta_resp.raise_for_status.return_value = None
@@ -939,8 +905,7 @@ class TestWebhookMedia(IntegrationTestCase__conversation_webhook):
 
 
 class TestAccountDefaultsExclusive(IntegrationTestCase__conversation_webhook):
-	"""WhatsApp Account.there_must_be_only_one_default — inbound routing relies on a
-	single default per direction when phone_id doesn't match."""
+	"""WhatsApp Account.there_must_be_only_one_default — inbound routing relies on a single default per direction when phone_id doesn't match."""
 
 	def test_default_incoming_is_exclusive(self):
 		c = _account("Conv Excl In C", "conv_excl_in_c", "vt_c_in", incoming=1)
@@ -955,10 +920,7 @@ class TestAccountDefaultsExclusive(IntegrationTestCase__conversation_webhook):
 		self.assertEqual(frappe.db.get_value("WhatsApp Account", d, "is_default_outgoing"), 1)
 
 	def test_default_handover_from_both_flags_account_leaves_a_default(self):
-		"""Regression: un-defaulting the old default via doc.save() re-entered ITS
-		exclusivity hook, which re-claimed the flag and zeroed the NEW account —
-		when the old default held BOTH flags the ping-pong ended with NO default
-		at all (every outgoing send then threw). db_set fix keeps exactly one."""
+		"""Regression: un-defaulting the old default via doc.save() re-entered ITS exclusivity hook, which re-claimed the flag and zeroed the NEW account — when the old default held BOTH flags the ping-pong ended with NO default at all (every outgoing send then threw)."""
 		old = _account("Conv Excl Both Old", "conv_excl_both_old", "vt_both_old", incoming=1, outgoing=1)
 		new = _account("Conv Excl Both New", "conv_excl_both_new", "vt_both_new", incoming=1, outgoing=1)
 		for field in ("is_default_incoming", "is_default_outgoing"):
@@ -1466,7 +1428,6 @@ class TestDemoInbound(unittest.TestCase):
 		if name:
 			frappe.delete_doc("WhatsApp Message", name, force=1, ignore_permissions=True)
 
- # --- the safety property -------------------------------------------------
 
 	def test_refuses_on_live_account(self):
 		"""The whole reason this module can be shipped at all."""
@@ -1493,7 +1454,6 @@ class TestDemoInbound(unittest.TestCase):
 			rq.assert_not_called()
 		self.addCleanup(self._cleanup_message, out["message_id"])
 
- # --- it actually ingests -------------------------------------------------
 
 	def test_inbound_text_creates_incoming_message_on_right_account(self):
 		out = demo.simulate_inbound_text(
@@ -1512,17 +1472,14 @@ class TestDemoInbound(unittest.TestCase):
 		self.assertEqual(doc.whatsapp_account, self.demo_acc)
 
 	def test_inbound_is_marked_demo(self):
-		"""Inbound was the gap: the old stamp lived in notify(), which only
-		runs outbound, so a simulated conversation looked real from the
-		receiving side."""
+		"""Inbound was the gap: the old stamp lived in notify(), which only runs outbound, so a simulated conversation looked real from the receiving side."""
 		out = demo.simulate_inbound_text(self.demo_acc, _FROM, "marcado?")
 		self.addCleanup(self._cleanup_message, out["message_id"])
 		name = frappe.db.get_value("WhatsApp Message", {"message_id": out["message_id"]})
 		self.assertEqual(frappe.db.get_value("WhatsApp Message", name, "is_demo"), 1)
 
 	def test_form_dict_is_restored(self):
-		"""_dispatch swaps frappe.local.form_dict; the rest of the request
-		still needs the original back, including after a failure."""
+		"""_dispatch swaps frappe.local.form_dict; the rest of the request still needs the original back, including after a failure."""
 		sentinel = frappe._dict({"sentinel": "keep-me"})
 		frappe.local.form_dict = sentinel
 		out = demo.simulate_inbound_text(self.demo_acc, _FROM, "restaurar")
@@ -1570,11 +1527,9 @@ class TestDemoInbound(unittest.TestCase):
 		out_name = next(m["name"] for m in created if m["direction"] == "out")
 		self.assertEqual(frappe.db.get_value("WhatsApp Message", out_name, "is_demo"), 1)
 
- # --- authorization + cross-account containment ---------------------------
 
 	def test_requires_system_manager(self):
-		"""Every entry point was a bare @frappe.whitelist(), so any authenticated
-		user — including a portal Website User — could drive the simulator."""
+		"""Every entry point was a bare @frappe.whitelist(), so any authenticated user — including a portal Website User — could drive the simulator."""
 		victim = "demo-sim-lowpriv@example.com"
 		if not frappe.db.exists("User", victim):
 			u = frappe.get_doc({
@@ -1590,10 +1545,7 @@ class TestDemoInbound(unittest.TestCase):
 			demo.simulate_inbound_text(self.demo_acc, _FROM, "deberia rebotar")
 
 	def test_delivery_status_refuses_another_account(self):
-		"""The Demo guard alone was NOT enough here: a status envelope carries no
-		`messages`, so webhook.post() routes to update_message_status, which
-		resolves the target by message_id ALONE with no account filter. Passing a
-		LIVE account's wamid rewrote that real message's status."""
+		"""The Demo guard alone was NOT enough here: a status envelope carries no `messages`, so webhook.post() routes to update_message_status, which resolves the target by message_id ALONE with no account filter."""
 		frappe.set_user("Administrator")
 		live_msg = frappe.get_doc({
 		 "doctype": "WhatsApp Message",
@@ -1624,8 +1576,7 @@ class TestDemoInbound(unittest.TestCase):
 		)
 
 	def test_rejects_account_without_phone_id(self):
-		"""Without a phone_id the webhook drops the message but the caller still
-		got {"simulated": True} — success reported, empty thread shown."""
+		"""Without a phone_id the webhook drops the message but the caller still got {"simulated": True} — success reported, empty thread shown."""
 		frappe.set_user("Administrator")
 		name = _account__demo_inbound("DEMO-TEST-NOPHONE", transport.MODE_DEMO, "")
 		self.addCleanup(
@@ -2242,8 +2193,7 @@ def sign(raw, secret=SECRET):
 
 
 class TestFlowEndpointOnSite(IntegrationTestCase__flow_endpoint):
-    """Through frappe.handler.execute_cmd as a Guest, like Meta's request; a custom WhatsApp Flow
-    Data DocType stands in for the store a site may add."""
+    """Through frappe.handler.execute_cmd as a Guest, like Meta's request; a custom WhatsApp Flow Data DocType stands in for the store a site may add."""
 
     STORE = "WhatsApp Flow Data"
 

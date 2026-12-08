@@ -1,13 +1,4 @@
-"""HTTP boundary proofs; synthetic credentials, no transport or ingestion writes.
-
-Merged here: test_flow_endpoint.py, test_coexistence.py, test_button_payloads.py, test_template_transport.py, test_receipt_recipient_spelling.py, test_wa_id_echo.py.
-- test_flow_endpoint: The WhatsApp Flows endpoint answers only POSTs Meta signed, and writes only for a token this site sent.
-- test_coexistence: Raw signed coexistence envelopes and actual projections; provider sends forbidden.
-- test_button_payloads: Button transport contract: fictional provider fixtures, no site or HTTP writes.
-- test_template_transport: Document/template composition with mocked Meta and no database or real sends.
-- test_receipt_recipient_spelling: A delivery receipt reaches the outgoing row that stored the number we dialled.
-- test_wa_id_echo: 1f3707c: a send Meta accepted is not failed because Meta answers with its canonical wa_id.
-"""
+"""HTTP boundary proofs; synthetic credentials, no transport or ingestion writes."""
 
 import copy
 import hashlib

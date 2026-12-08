@@ -22,11 +22,7 @@ def _live_claim(row):
 
 
 def fold_native_delivery(entry, accounts):
-    """Called at the start of _apply_message_status, before WM locks.
-
-    A verified native match can satisfy an absent legacy WM. Missing matches do
-    not suppress legacy processing or its retryable missing-target outcome.
-    """
+    """Called at the start of _apply_message_status, before WM locks."""
     name = frappe.flags.get("meta_webhook_receipt")
     if getattr(frappe, "request", None) or not name:
         raise ReceiptError("native_delivery_worker_required")

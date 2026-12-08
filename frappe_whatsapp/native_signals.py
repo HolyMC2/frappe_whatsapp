@@ -1,18 +1,4 @@
-"""The exact-message adapter for read and presence effects (crm conversation_signals).
-
-The generic transport seam holds `status` and `typing_indicator` bodies because it
-cannot prove whose message they mark. Here the message is proved first: CRM lends
-its exact grant (conversation, account, customer, kind and the message id), the
-message must be that customer's own incoming row on that account, and only then
-one fixed body goes to Graph:
-
-    {"messaging_product": "whatsapp", "status": "read", "message_id": <wamid>}
-    (+ "typing_indicator": {"type": "text"} for «escribiendo…»)
-
-It posts through `transport.raw` like every other send, so the inbound-replay hold
-and the transport guard (which checks the same grant) still apply. No retry, commit
-or provider-content logging; a demo account sends nothing.
-"""
+"""The exact-message adapter for read and presence effects (crm conversation_signals)."""
 
 import json
 import re

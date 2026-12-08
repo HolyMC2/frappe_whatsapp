@@ -1,12 +1,4 @@
-"""Carry each site's existing WhatsApp channel choice into WhatsApp Settings.
-
-Before 2026-09-29 two apps kept their own switch: doco_marketing's
-Marketing Settings.channel_tier (auto / deeplink / shop_session / waba) and
-Taller App Settings.whatsapp_mode (Auto / Manual / Off). Both now read
-frappe_whatsapp.channel, so the stricter stored choice wins:
-Off > Manual > Auto. A pinned "waba" maps to Auto, which already falls back to
-manual when the account is not Active (the ladder did the same).
-"""
+"""Carry each site's existing WhatsApp channel choice into WhatsApp Settings."""
 
 import frappe
 

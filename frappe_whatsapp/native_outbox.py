@@ -1,8 +1,4 @@
-"""One bounded WhatsApp submission under the core outbox's private authority.
-
-This module never composes from live business documents, chooses a default
-account, uploads media, commits, retries, or logs provider content.
-"""
+"""One bounded WhatsApp submission under the core outbox's private authority."""
 
 import json
 import re
@@ -336,7 +332,7 @@ def _classify(response, peer_id, deadline):
     # WhatsApp id as `wa_id`; they can differ for the same person (Mexican mobiles:
     # 52… sent, 521… returned). The exact echo proves the recipient; without an
     # echo the id itself must match. Requiring both to match marked delivered
-    # messages as failed, and the daily retry sent them again (2026-09-16).
+    # messages as failed, and the daily retry sent them again.
     _require(isinstance(contact.get("wa_id"), str) and re.fullmatch(r"[0-9]{1,40}", contact["wa_id"]))
     _require(contact.get("input", contact["wa_id"]) == peer_id)
     _require(isinstance(messages, list) and len(messages) == 1 and isinstance(messages[0], dict))
@@ -382,12 +378,7 @@ def send_frozen(intent, payload):
 
 def project_accepted(intent, payload, *, name, whatsapp_account, reference_doctype=None, reference_name=None,
                      sent_by=None, actor=None):
-    """Transcript row for an accepted native send that no producer wrote.
-
-    The core outbox calls this inside its fence for the intent it just accepted.
-    No Meta request, hooks or CRM routing run; the row is named after the intent,
-    so a replay finds it instead of adding a second copy.
-    """
+    """Transcript row for an accepted native send that no producer wrote."""
     if intent.provider != "WhatsApp" or intent.state != "Accepted" or not intent.provider_message_id:
         raise ValueError("native_projection_not_accepted")
     if frappe.db.exists("WhatsApp Message", name):

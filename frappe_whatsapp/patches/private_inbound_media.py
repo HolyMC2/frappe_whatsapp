@@ -1,32 +1,4 @@
-"""Move existing public WhatsApp media to private files (ARC-S2.1, decision D5).
-
-Inbound customer media used to be saved as public Files (webhook.py), reachable
-by anyone holding the /files/ URL. New media is private since ARC-S2.1. This
-module moves the files saved before that.
-
-It is NOT registered in patches.txt: Marco decides D5 first. Until then only
-the read-only report runs:
-
-    bench --site <site> execute frappe_whatsapp.patches.private_inbound_media.report
-
-`apply(confirm="D5")` performs the move; `execute()` is the patch entry once
-the patch is registered after D5.
-
-Per public File attached to a WhatsApp Message:
-
-- "move": the bytes are used only by this File row; they move from
-  public/files to private/files and every referrer of the old URL is rewritten.
-- "copy": Frappe dedupes public uploads by content hash, so another File row
-  (a product photo, a comment image) uses the same bytes. A private copy is
-  written for this row and only this message's references are rewritten; the
-  other rows and their referrers keep the public file.
-- "missing": the bytes are not on disk; nothing is changed and the row is
-  reported.
-
-Referrers are found by scanning attach and long-text columns of every table
-for the file name. Log tables (Version, Error Log, …) are reported, never
-rewritten.
-"""
+"""Move existing public WhatsApp media to private files."""
 
 import os
 import re
@@ -282,7 +254,7 @@ def _rewrite(item: dict, new_url: str) -> int:
 
 
 def apply(confirm: str | None = None, limit: int | None = None) -> dict:
-	"""Move public WhatsApp media to private. Requires confirm="D5" (Marco's decision)."""
+	"""Move public WhatsApp media to private. Requires confirm="D5"."""
 	if confirm != CONFIRM:
 		frappe.throw(
 			"Pasar a privados los archivos de WhatsApp anteriores espera la aprobación de Marco. "
@@ -303,5 +275,5 @@ def apply(confirm: str | None = None, limit: int | None = None) -> dict:
 
 
 def execute():
-	"""Patch entry. Register in patches.txt only after Marco approves D5."""
+	"""Patch entry."""
 	apply(confirm=CONFIRM)

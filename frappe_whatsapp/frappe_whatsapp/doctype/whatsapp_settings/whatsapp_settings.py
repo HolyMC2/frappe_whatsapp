@@ -7,10 +7,7 @@ from frappe.model.document import Document
 
 class WhatsAppSettings(Document):
 	def on_update(self):
-		"""Settings is the default-outgoing authority; the account flag follows it.
-
-		db.set_value, not save(): an account's own on_update would write back here.
-		"""
+		"""Settings is the default-outgoing authority; the account flag follows it."""
 		chosen = self.default_outgoing_account
 		if not chosen or not frappe.db.exists("WhatsApp Account", chosen):
 			return

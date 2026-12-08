@@ -1,9 +1,4 @@
-"""Authenticate raw Meta bytes, then bind every change to its signing app/account.
-
-There is deliberately no unsigned setup mode. Configure app_id, app_secret,
-business_id and phone_id before deploying this receiver. Demo ingestion uses a
-separate operator-only entry point; absence of an HTTP request grants no trust.
-"""
+"""Authenticate raw Meta bytes, then bind every change to its signing app/account."""
 from __future__ import annotations
 
 import hashlib
@@ -76,12 +71,7 @@ def _object(pairs):
 
 
 def verify_request() -> list[ScopedChange]:
-    """Return only changes authenticated and authorized by the raw HTTP body.
-
-    Validate the entire envelope before the caller can write even its first row.
-    A known app's signature cannot authorize an unknown WABA, a different app's
-    phone, a disabled account, or a Demo account.
-    """
+    """Return only changes authenticated and authorized by the raw HTTP body."""
     request = getattr(frappe, "request", None)
     if not request or request.method != "POST":
         _deny()

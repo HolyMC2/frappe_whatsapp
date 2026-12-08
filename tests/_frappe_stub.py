@@ -1,14 +1,4 @@
-"""The smallest loud stand-in for Frappe that the bench-free suite needs.
-
-`install()` registers it only when the real `frappe` cannot be imported, so on a
-bench the real framework always wins. Pure helpers behave like Frappe v16
-(`_dict`, `_`, the exception classes, `throw`, `generate_hash`, the date and
-number utilities). Everything that needs a site — `frappe.db.*`, `get_doc`,
-`log_error`, `get_installed_apps`, Document persistence, the integration
-request helpers — raises `BenchRequired` unless the test patches that exact
-call. A test that reaches the database by accident therefore fails instead of
-passing against a fake.
-"""
+"""The smallest loud stand-in for Frappe that the bench-free suite needs."""
 
 import datetime
 import logging

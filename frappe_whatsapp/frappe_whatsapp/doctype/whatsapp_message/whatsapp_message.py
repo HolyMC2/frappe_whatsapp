@@ -18,8 +18,7 @@ _URL = re.compile(r"https?://[^\s<>«»\"'()]+")
 
 
 def wants_link_preview(body):
-    """False when every link in `body` is a signed-in page of this site. WhatsApp builds a
-    link's preview as a logged-out visitor, so a Desk or Muelle link read «Login»."""
+    """False when every link in `body` is a signed-in page of this site."""
     urls = _URL.findall(body or "")
     if not urls:
         return True
@@ -50,16 +49,7 @@ class WhatsAppMessage(Document):
         self.stamp_demo_flag()
 
     def stamp_demo_flag(self):
-        """Mark the row when its account is in Demo mode.
-
-        Here rather than in notify() so INBOUND simulated messages are marked
-        too — notify() only runs on the outbound path, which would have left
-        simulated conversations looking real from the receiving side.
-
-        Set-only, never cleared: if an account is later flipped Demo -> Live,
-        messages that never reached Meta must keep saying so. Clearing on
-        re-save would launder demo traffic into the real conversation history.
-        """
+        """Mark the row when its account is in Demo mode."""
         if transport.is_demo(self.whatsapp_account):
             self.is_demo = 1
 
@@ -115,9 +105,7 @@ class WhatsAppMessage(Document):
         self.create_whatsapp_profile()
 
     def after_insert(self):
-        """A send deferred to CRM's native outbox is queued once the row has its name.
-        A refusal removes the row with everything this insert did, then raises, so
-        no caller can keep a queued transcript that nothing will ever send."""
+        """A send deferred to CRM's native outbox is queued once the row has its name."""
         pending = self.flags.pop("native_transcript", None)
         if not pending:
             return
@@ -177,9 +165,7 @@ class WhatsAppMessage(Document):
             if self.content_type in ["document", "image", "video"]:
                 # SITE-HOSTED media goes up as a Meta media object and is sent
                 # by id — Meta's fetchers can't reliably pull our links through
-                # Cloudflare (videos were accepted then async-failed with the
-                # file itself passing Meta's upload validation, doco
-                # 2026-07-11). Oversized media mirrors the phone app: videos
+                # Cloudflare. Oversized media mirrors the phone app: videos
                 # >16MB transcode to 720p when ffmpeg exists; still-too-big (or
                 # images >5MB) fall back to a document send (100MB cap).
                 # External URLs (signed B2 etc.) keep the link path; a public
@@ -475,9 +461,7 @@ class WhatsAppMessage(Document):
         self.notify(data)
 
     def _caption(self):
-        """The media message's caption, or none. A send without text stores the
-        attachment's own address as its message (CRM composer); that address
-        never reaches the customer."""
+        """The media message's caption, or none."""
         text = (self.message or "").strip()
         if not text or text == (self.attach or "").strip():
             return {}
@@ -512,18 +496,7 @@ class WhatsAppMessage(Document):
     TRANSCODE_TIMEOUT_SECS = 90
 
     def _upload_local_media(self, send_as=None, attach=None, mime_type=None):
-        """Upload a SITE-HOSTED attachment to Meta's media endpoint.
-
-        Returns (media_id, send_type). send_type may differ from
-        self.content_type: oversized media degrades the way the phone app
-        does — video >16MB transcodes to 720p H.264 when ffmpeg exists, and
-        anything that still exceeds its cap ships as a document (≤100MB).
-        (None, content_type) for external URLs (B2 signed links keep the link
-        send) and on any failure (caller falls back to the link send). Handles
-        public /files, private /private/files, and absolute same-site URLs.
-        Optional overrides let a validated PDF template upload as document
-        without changing the transcript's content_type or attachment.
-        """
+        """Upload a SITE-HOSTED attachment to Meta's media endpoint."""
         import mimetypes
         import os
 
@@ -579,8 +552,7 @@ class WhatsAppMessage(Document):
                 os.unlink(cleanup)
 
     def _fit_media_to_caps(self, send_as, path, mime):
-        """Mirror the phone app: compress to fit the cap, document as the
-        escape hatch. Returns (send_type, path, mime, temp_to_cleanup)."""
+        """Mirror the phone app: compress to fit the cap, document as the escape hatch."""
         import os
 
         size = os.path.getsize(path)
@@ -609,16 +581,7 @@ class WhatsAppMessage(Document):
     TRANSCODE_LOCK_KEY = "wa_video_transcode"
 
     def _transcode_720p(self, path):
-        """4K/NVR clip → 720p H.264/AAC mp4 (what the WhatsApp app itself does
-        before sending). None when the platform toggle is off, ffmpeg is
-        missing, another transcode is running, or the encode fails/times out —
-        callers degrade to the document path.
-
-        Platform-gated via site_config `wa_video_transcode` (bench set-config),
-        NOT a tenant-editable Single: transcoding burns host CPU, so on the
-        SaaS it's a plan feature the platform grants — a tenant must not be
-        able to self-enable it (can't-weaken posture, inverted).
-        """
+        """4K/NVR clip → 720p H.264/AAC mp4 (what the WhatsApp app itself does before sending)."""
         import os
         import shutil
         import subprocess
@@ -711,10 +674,7 @@ class WhatsAppMessage(Document):
             frappe.throw(msg=error_message, title=res.get("error_user_title", "Error"))
 
     def _run_send_guards(self):
-        """The business apps' sender policy at the one pre-effect boundary every
-        outgoing send crosses (API insert, CRM composer, templates, bulk retry):
-        before any upload, queueing or Meta request. Ordinary chat passes; apps
-        decide which documents need which authority."""
+        """The business apps' sender policy at the one pre-effect boundary every outgoing send crosses (API insert, CRM composer, templates, bulk retry): before any upload, queueing or Meta request."""
         for path in frappe.get_hooks("whatsapp_document_send_guard") or []:
             frappe.get_attr(path)(
                 message=self,
@@ -726,13 +686,7 @@ class WhatsAppMessage(Document):
             )
 
     def _site_file(self, attach):
-        """The confined on-disk path of a site file this sender may read.
-
-        None for a public path that does not exist (legacy link fallback) or a
-        non-file URL. A private file needs its exact File row and read permission
-        on it (which follows the document it is attached to); a path that leaves
-        the site's files directory is refused. Nothing is opened before this.
-        """
+        """The confined on-disk path of a site file this sender may read."""
         from pathlib import Path
         from urllib.parse import unquote, urlsplit
 
@@ -768,9 +722,7 @@ class WhatsAppMessage(Document):
         return str(path)
 
     def _assert_native_route(self, deferred=None):
-        """A producer that promised a durable send (`flags.require_native`) never
-        falls back to a synchronous legacy POST: before any upload it needs a
-        governing native conversation, and at notify time the send must defer."""
+        """A producer that promised a durable send (`flags.require_native`) never falls back to a synchronous legacy POST: before any upload it needs a governing native conversation, and at notify time the send must defer."""
         if not self.flags.get("require_native"):
             return
         if deferred is False:
@@ -792,9 +744,7 @@ class WhatsAppMessage(Document):
             )
 
     def _defer_to_native(self, account, data):
-        """Hand this send to CRM's native outbox when a native conversation governs
-        the recipient; the row stays as the transcript and shows the intent's state.
-        Without CRM, or for any other recipient, the send continues unchanged."""
+        """Hand this send to CRM's native outbox when a native conversation governs the recipient; the row stays as the transcript and shows the intent's state."""
         if "crm" not in frappe.get_installed_apps():
             return False
         try:
@@ -902,11 +852,7 @@ def send_template(to, reference_doctype, reference_name, template, attach=None,
 
 
 def _check_attach_access(attach, reference):
-    """A caller may only send a site file it can read that belongs to the reference.
-
-    Without this a reference-readable user could name any private file on the
-    site (another customer's invoice) and have it uploaded to Meta.
-    """
+    """A caller may only send a site file it can read that belongs to the reference."""
     from urllib.parse import unquote, urlsplit
 
     site = urlsplit(frappe.utils.get_url())

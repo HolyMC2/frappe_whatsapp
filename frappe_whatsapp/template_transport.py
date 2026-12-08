@@ -10,11 +10,7 @@ from frappe import _
 
 
 def quick_reply_payloads(raw, buttons, *, offset=0):
-    """Map final Meta button indices to exact, caller-supplied opaque payloads.
-
-    Empty/default JSON preserves legacy labels. Overrides are a JSON array of
-    {"index": 0, "payload": "doc:<token>"}; partial overrides are allowed.
-    """
+    """Map final Meta button indices to exact, caller-supplied opaque payloads."""
     try:
         overrides = json.loads(raw) if isinstance(raw, str) else raw
     except (ValueError, TypeError):
@@ -39,11 +35,7 @@ def quick_reply_payloads(raw, buttons, *, offset=0):
 
 
 def document_source(attach, filename, maximum):
-    """Validate a PDF header before upload; never expose a private file as a link.
-
-    Site files upload by id. External HTTPS links are kept without fetching them
-    from our server; their availability and MIME type are the caller's responsibility.
-    """
+    """Validate a PDF header before upload; never expose a private file as a link."""
     if not isinstance(attach, str) or not attach.strip():
         frappe.throw(_("Esta plantilla necesita un PDF adjunto. Adjunta el documento en Enviar y vuelve a intentar."))
     try:

@@ -13,14 +13,7 @@ class WhatsAppAccount(Document):
 		self.there_must_be_only_one_default()
 
 	def there_must_be_only_one_default(self):
-		"""If current WhatsApp Account is default, un-default all other accounts.
-
-		db_set, NOT doc.save(): saving the old default re-enters ITS on_update →
-		this same exclusivity loop → it re-claims the flag and zeroes the NEW
-		account. When the old default held both flags the ping-pong ended with
-		NO default account at all (every outgoing send then throws "Please set
-		a default outgoing WhatsApp Account").
-		"""
+		"""If current WhatsApp Account is default, un-default all other accounts."""
 		for field in ("is_default_incoming", "is_default_outgoing"):
 			if not self.get(field):
 				continue

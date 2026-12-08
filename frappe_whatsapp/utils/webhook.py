@@ -39,15 +39,7 @@ def get():
 	return Response(hub_challenge, status=200)
 
 def post():
-	"""Authenticate and account-scope the entire batch before any write.
-
-	Meta can deliver one event in two requests at once. Under snapshot isolation
-	the insert that loses that race fails with 1020 (QueryDeadlockError), not a
-	duplicate key, and its transaction cannot see the winner's row. Recording the
-	batch is this request's only write, so it rolls back and records it once more
-	on a fresh snapshot, where the event is an ordinary duplicate. A second
-	failure propagates and Meta retries the delivery.
-	"""
+	"""Authenticate and account-scope the entire batch before any write."""
 	from frappe_whatsapp.webhook_receipts import record_events
 	scopes = signature.verify_request()
 	events = [event for scoped in scopes for event in receipt_events(scoped)]
@@ -147,15 +139,7 @@ def _reply_context(message):
 
 
 def _incoming_extension(message, account, phone_id):
-	"""Pass an account-scoped snapshot to ``whatsapp_incoming_committed`` handlers.
-
-	``message`` retains the existing display text/interactive ID contract;
-	``button_payload`` carries the template payload or interactive reply ID verbatim.
-	``reply_to_message_id`` and ``is_reply`` identify the replied-to provider message.
-	Domain apps own prefix routing, signature/expiry/sender validation and replay
-	protection. Handlers persist local work in the receipt transaction: they must
-	not commit or send. A true result claims media retrieval, as before.
-	"""
+	"""Pass an account-scoped snapshot to ``whatsapp_incoming_committed`` handlers."""
 	from frappe_whatsapp.webhook_receipts import incoming_committed, incoming_is_live
 
 	media = message.get(message.get("type")) or {}
@@ -485,15 +469,7 @@ def update_message_status(data, accounts):
 
 
 def _recipient_spellings(recipient_id):
-	"""The one recipient, spelled as Meta reports it and as an outgoing row stores it.
-
-	A legacy row keeps the number the sender dialled; Meta answers with the recipient's
-	WhatsApp id. For Mexican mobiles those differ by one digit — 52 + 10 national digits
-	dialled, 521 + the same 10 returned — so an exact match dropped every delivery,
-	read and failure receipt for a legacy send and the message hung on «Enviando…»
-	(docomexico 2026-09-17). Only that documented pair is folded; any other number,
-	and any other length, remains a different recipient.
-	"""
+	"""The one recipient, spelled as Meta reports it and as an outgoing row stores it."""
 	if re.fullmatch(r"521[0-9]{10}", recipient_id):
 		return [recipient_id, "52" + recipient_id[3:]]
 	if re.fullmatch(r"52[0-9]{10}", recipient_id):
@@ -549,8 +525,7 @@ def _apply_message_status(entry, accounts):
 	if conversation:
 		doc.conversation_id = conversation
 	# Meta explains async failures (media fetch, re-engagement window, policy)
-	# ONLY here — dropping errors[] made every failed send undiagnosable
-	# (doco 2026-07-11: video sends failed with no trace).
+	# ONLY here — dropping errors[] made every failed send undiagnosable.
 	if status == "failed" and entry.get("errors"):
 		bits = []
 		for err in entry["errors"][:3]:

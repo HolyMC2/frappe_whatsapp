@@ -1,27 +1,7 @@
 # Copyright (c) 2025, Shridhar Patil and contributors
 # For license information, please see license.txt
 
-"""Meta's WhatsApp Flows data endpoint, answered only for requests Meta signed.
-
-Meta signs every request to a Flows endpoint with the secret of the app the flow belongs to
-(`X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body>`). The signature is checked against
-the live WhatsApp Accounts' app secrets on the raw bytes, before the body is parsed; anything
-else is answered 432, Meta's code for a failed signature, and reads or writes nothing. A signed
-request must then name a `flow_token` this site sent from an account of the signing app, or it is
-answered 427, Meta's code for a token that is no longer valid. Meta's signature carries no nonce or
-timestamp, so a byte-identical copy of a signed request is accepted again: it can only re-apply
-answers already given for that token.
-
-Meta also encrypts the payload with the endpoint's public key. This site keeps no endpoint
-private key, so an encrypted payload is answered 421 (cannot decrypt) and flows that need a data
-endpoint are not served here; flows sent with `flow_action: navigate` never call it and their
-answers arrive through the messages webhook (`nfm_reply`).
-
-Error Log gets the error class and a hash of the flow token, never the request body.
-
-Endpoint URL to configure in Meta:
-https://your-site.com/api/method/frappe_whatsapp.frappe_whatsapp.api.flow_endpoint.handle_flow_request
-"""
+"""Meta's WhatsApp Flows data endpoint, answered only for requests Meta signed."""
 
 import hashlib
 import json
@@ -128,11 +108,7 @@ def handle_back(data):
 
 
 def signing_accounts(body, header):
-    """Names of every live WhatsApp Account of the app whose secret signed `body`; () unless exactly one app did.
-
-    As for the messages webhook (utils/signature.py), the signature proves the app, so each live
-    account of that app is in scope whatever secret it stores, and a secret shared by two app IDs
-    is an ambiguous trust configuration that signs nothing."""
+    """Names of every live WhatsApp Account of the app whose secret signed `body`; () unless exactly one app did."""
     live = [account for account in signature._accounts()
             if account.get("status") == "Active" and (account.get("mode") or "Live") == "Live"
             and account.get("app_id")]
@@ -159,13 +135,7 @@ def sent_flow(flow_token, accounts):
 
 
 def save_flow_data(sent, screen, form_data):
-    """Merge one screen's answers into the WhatsApp Flow Data record kept for the sent flow's token.
-
-    `sent` is the outgoing message `sent_flow` matched for a signed request, the only way here:
-    the write skips permissions because Meta, not a signed-in user, is calling. A site without a
-    WhatsApp Flow Data DocType, or without a record for the token, keeps nothing. Returns the
-    record's name when it was written.
-    """
+    """Merge one screen's answers into the WhatsApp Flow Data record kept for the sent flow's token."""
     if not sent or not sent.get("flow_token") or not isinstance(form_data, dict):
         return None
     if not frappe.db.exists("DocType", "WhatsApp Flow Data"):

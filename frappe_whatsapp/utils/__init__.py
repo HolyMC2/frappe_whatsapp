@@ -79,14 +79,7 @@ def _send_whatsapp_notification(notification_name, doctype, docname, commit=Fals
 
 
 def get_notifications_map():
-    """Get mapping (site-cached; busted on WhatsApp Notification save).
-
-    The `*` doc-event hook calls this on every lifecycle event of every doc, so
-    an uncached rebuild here runs a `tabWhatsApp Notification` query on every
-    write in the site (millions of calls). The cache is invalidated in
-    WhatsAppNotification.on_update/on_trash, so serving from cache is safe and
-    collapses those calls to one query per notification change.
-    """
+    """Get mapping (site-cached; busted on WhatsApp Notification save)."""
     if frappe.flags.in_patch and not frappe.db.table_exists("WhatsApp Notification"):
         return {}
 
@@ -180,13 +173,7 @@ def trigger_whatsapp_notifications(event):
         ).send_scheduled_message()
 
 def outgoing_default():
-    """The default outgoing account's name: WhatsApp Settings is the authority.
-
-    An existing Settings choice wins, even when that account is inactive: its
-    sends then fail with a reason instead of moving to another number. With no
-    Settings choice, exactly one Active account flagged `is_default_outgoing`
-    is adopted; none or several is a setup problem (None), never a guess.
-    """
+    """The default outgoing account's name: WhatsApp Settings is the authority."""
     try:
         chosen = frappe.db.get_single_value("WhatsApp Settings", "default_outgoing_account")
     except Exception:
@@ -225,8 +212,7 @@ def get_whatsapp_account(phone_id=None, account_type='incoming'):
     return None
 
 def format_number(number):
-    """Format number. Strips a leading '+' only — this is NOT a trailing-10 /
-    MX 521-vs-52 normalizer, don't use it for number matching."""
+    """Format number."""
     if not number:
         return number
     if number.startswith("+"):

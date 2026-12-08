@@ -1,21 +1,4 @@
-"""The site's one WhatsApp channel: connected API, manual wa.me, or off.
-
-Every app that talks to customers on WhatsApp (Taller, CRM, marketing's
-composer) asks `resolve_mode()` instead of keeping its own switch, so a worker
-never sees an API send in one screen and a wa.me link for the same customer in
-another.
-
-- ``api``: the default outgoing WhatsApp Account (WhatsApp Settings, see
-  ``utils.outgoing_default``) is Active; the server sends.
-- ``manual``: the worker opens WhatsApp on their own device with the message
-  prefilled (https://wa.me/<digits>?text=...). Nothing is sent by the server
-  and nothing is confirmed as delivered.
-- ``off``: no WhatsApp actions.
-
-The admin setting is WhatsApp Settings.channel_mode (Auto / Manual / Off,
-unset = Auto). With Manual and a `shop_whatsapp_number`, screens tell the
-worker to send from the shop's number instead of «your own WhatsApp».
-"""
+"""The site's one WhatsApp channel: connected API, manual wa.me, or off."""
 
 from __future__ import annotations
 
@@ -37,10 +20,7 @@ def _setting(fieldname: str):
 
 
 def api_ready() -> bool:
-	"""A real, Active default outgoing account — not merely the app installed.
-
-	Same resolution as every send (`utils.outgoing_default`): the Settings choice,
-	else one unambiguous flagged account."""
+	"""A real, Active default outgoing account — not merely the app installed."""
 	account = _setting("default_outgoing_account")
 	if not account:
 		from frappe_whatsapp.utils import outgoing_default
@@ -127,11 +107,7 @@ def site_region() -> Optional[str]:
 
 
 def wa_digits(raw: Optional[str], region: Optional[str] = None) -> Optional[str]:
-	"""International digits for wa.me (no +), or None when not diallable.
-
-	The country code comes from `region` (default: the site's country). A
-	legacy mobile prefix that WhatsApp no longer routes (e.g. 52 1 …) is folded
-	when the number is only valid without it."""
+	"""International digits for wa.me (no +), or None when not diallable."""
 	if not raw:
 		return None
 	digits = re.sub(r"[^0-9]", "", str(raw))
@@ -199,8 +175,7 @@ def settings_payload() -> dict:
 
 def save_channel_settings(channel_mode: str, shop_whatsapp_number: str = "", base_modified: Optional[str] = None,
 		print_on_tickets=None) -> dict:
-	"""Validated write; callers own the permission check (Taller lets its
-	managers change the channel from the Taller SPA)."""
+	"""Validated write; callers own the permission check (Taller lets its managers change the channel from the Taller SPA)."""
 	if channel_mode not in ("Auto", "Manual", "Off"):
 		frappe.throw(frappe._("Elige Automático, Manual o Desactivado."))
 	number = (shop_whatsapp_number or "").strip()

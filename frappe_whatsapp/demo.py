@@ -1,35 +1,7 @@
 # Copyright (c) 2026, Marco and contributors
 # For license information, please see license.txt
 
-"""Inbound simulation for Demo-mode WhatsApp accounts.
-
-`transport.py` stops outbound traffic reaching Meta. That alone gives a demo
-tenant a conversation that can only ever talk — no replies, no inbound media,
-no delivery ticks. Most of what the chat UI shows is inbound, so a send-only
-demo still looks broken.
-
-This module supplies the other half: synthetic inbound events.
-
-ONE CODE PATH, NOT TWO
-----------------------
-Everything here builds a Meta-shaped webhook envelope and pushes it through
-`utils.webhook.post()` — the exact handler a real Meta callback lands in. It
-does NOT insert WhatsApp Message rows directly. That is deliberate: a parallel
-"demo ingestion" path would drift from the real one, and every drift is a bug
-the demo hides (account routing by phone_id, reply threading, profile-name
-capture, media attachment, the unmatched-phone_id drop). If ingestion breaks,
-the simulator breaks with it, which is the point.
-
-SAFETY
-------
-Every entry point refuses unless the target account is in Demo mode. Injecting
-fabricated inbound into a live tenant would write messages that appear to come
-from a real customer into a real conversation history — indistinguishable, in
-the UI, from something the customer actually said. That is the failure this
-guard exists to prevent, so it is checked on the account the webhook will
-ACTUALLY route to (resolved by phone_id, exactly as the webhook resolves it),
-not on the caller's argument.
-"""
+"""Inbound simulation for Demo-mode WhatsApp accounts."""
 
 from __future__ import annotations
 
@@ -48,19 +20,7 @@ _MAX_SCRIPT_STEPS = 50
 
 
 def _require_operator() -> None:
-	"""Only a System Manager may drive the simulator.
-
-	Every entry point here was a bare @frappe.whitelist(), which means any
-	AUTHENTICATED user — including a portal/Website User with no desk role —
-	could call it. Both WhatsApp Account and WhatsApp Message grant permissions
-	to System Manager alone, and every insert on these paths runs with
-	ignore_permissions=True, so the whitelist was effectively handing the public
-	a write primitive over WhatsApp data. Account names are guessable too
-	(autoname is field:account_name, i.e. human-readable strings).
-
-	System Manager is the right bar: it is exactly who may already read and
-	write the doctypes these calls fabricate rows in.
-	"""
+	"""Only a System Manager may drive the simulator."""
 	frappe.only_for("System Manager")
 
 
@@ -86,14 +46,7 @@ def _demo_account_or_throw(account: Any):
 
 
 def _require_phone_id(account_doc) -> None:
-	"""Refuse rather than report a success that silently dropped the message.
-
-	webhook.post() resolves the account from metadata.phone_number_id and bails
-	via `if messages and not whatsapp_account: return` when it cannot match one.
-	With no phone_id on the account the envelope carries None, the message is
-	dropped, and the caller still got {"simulated": True} plus a message_id that
-	was never stored — the operator sees success and an empty thread.
-	"""
+	"""Refuse rather than report a success that silently dropped the message."""
 	if not account_doc.get("phone_id"):
 		frappe.throw(
 			_(
@@ -105,12 +58,7 @@ def _require_phone_id(account_doc) -> None:
 
 
 def _envelope(account_doc, value: dict) -> dict:
-	"""A Meta webhook envelope shaped like the real thing.
-
-	`metadata.phone_number_id` is what utils.webhook.post() routes on, so it
-	must carry THIS account's phone_id — that is what makes the simulated
-	inbound land on the right account on a multi-account site.
-	"""
+	"""A Meta webhook envelope shaped like the real thing."""
 	value = dict(value)
 	value.setdefault("messaging_product", "whatsapp")
 	value["metadata"] = {
@@ -129,13 +77,7 @@ def _envelope(account_doc, value: dict) -> dict:
 
 
 def _dispatch(envelope: dict) -> None:
-	"""Run the real webhook handler over a synthetic payload.
-
-	post() reads frappe.local.form_dict, so we swap it, call, and restore —
-	rather than reimplementing ingestion. The restore is in a finally block
-	because this runs inside a request whose form_dict the rest of the
-	stack still needs.
-	"""
+	"""Run the real webhook handler over a synthetic payload."""
 	from frappe_whatsapp.utils import webhook
 
 	previous = getattr(frappe.local, "form_dict", None)
@@ -219,11 +161,7 @@ def simulate_inbound_reaction(
 def simulate_delivery_status(
 	account: str, message_id: str, status: str = "read"
 ) -> dict:
-	"""Deliver a synthetic delivery/read receipt for an outbound message.
-
-	Without this the demo's own outbound messages never show a tick, which is
-	the first thing anyone looks at in a WhatsApp UI.
-	"""
+	"""Deliver a synthetic delivery/read receipt for an outbound message."""
 	doc = _demo_account_or_throw(account)
 	status = (status or "read").strip().lower()
 	allowed = {"sent", "delivered", "read", "failed"}
@@ -287,12 +225,7 @@ def simulate_delivery_status(
 
 
 def _parse_script(script: Any) -> list:
-	"""Decode + validate the conversation script in one place.
-
-	Returns a list or raises. The explicit `return []` after throw() is
-	unreachable in Frappe (throw raises) but keeps the contract honest for
-	static analysis and for any caller that stubs throw().
-	"""
+	"""Decode + validate the conversation script in one place."""
 	try:
 		steps = json.loads(script) if isinstance(script, str) else script
 	except (TypeError, ValueError):
@@ -305,13 +238,7 @@ def _parse_script(script: Any) -> list:
 
 @frappe.whitelist()
 def simulate_conversation(account: str, from_number: str, script: str) -> dict:
-	"""Replay a scripted exchange so a demo opens on a populated thread.
-
-	`script` is a JSON list of {"direction": "in"|"out", "body": "..."}.
-	Outbound entries insert a WhatsApp Message, which routes through transport
-	and is therefore suppressed and marked exactly like any other demo send —
-	no special-casing, so what the demo shows is what the product does.
-	"""
+	"""Replay a scripted exchange so a demo opens on a populated thread."""
 	doc = _demo_account_or_throw(account)
 	steps = _parse_script(script)
 	# Cap the fan-out. Each `in` step runs a full webhook.post(), including a

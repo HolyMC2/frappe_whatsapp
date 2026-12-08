@@ -1,8 +1,4 @@
-"""Read-only health boundary: provider doubles and rollback-only SQL evidence.
-
-Merged here: test_channel.py.
-- test_channel: One site-wide WhatsApp channel: API when connected, wa.me otherwise, never both.
-"""
+"""Read-only health boundary: provider doubles and rollback-only SQL evidence."""
 
 # Copyright (c) 2025, Shridhar Patil and Contributors
 # See license.txt

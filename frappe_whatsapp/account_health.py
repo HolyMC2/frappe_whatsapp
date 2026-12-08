@@ -1,9 +1,4 @@
-"""Saved-account health: local evidence plus one explicit bounded metadata GET.
-
-No schema/cache, sends, subscriptions, credential mutation or payload projection.
-The current manager and account locks cover the bounded provider check so a
-concurrent disable/reassignment cannot change the authority being inspected.
-"""
+"""Saved-account health: local evidence plus one explicit bounded metadata GET."""
 import json
 import re
 import time

@@ -17,20 +17,7 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
     """Create whatsapp template."""
 
     def is_freeform(self) -> bool:
-        """doco: a freeform row never touches Meta.
-
-        The channel ladder (CRM_CHANNEL_LADDER_SPEC) keeps ONE template store so
-        that a tenant upgrading to WABA carries its templates over by link rather
-        than by migration. But a tier-0 tenant has NO WhatsApp Account at all, and
-        every Meta path in this controller assumes one: `set_whatsapp_account`
-        throws without a default outgoing account, and `after_insert` POSTs the
-        body to Meta. Without this guard the tenant the ladder exists for cannot
-        even SAVE a template.
-
-        Read through `.get()` and via the meta check so this stays inert on a site
-        where doco_marketing has not installed the custom field — upstream
-        behaviour is unchanged when the field is absent.
-        """
+        """doco: a freeform row never touches Meta."""
         if not self.meta.has_field("channel_scope"):
             return False
         return (self.get("channel_scope") or "") == "freeform"

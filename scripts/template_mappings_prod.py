@@ -1,27 +1,4 @@
-"""Preview or apply the shipped WhatsApp template variable mappings on one site.
-
-Nothing here sends a message or calls Meta. From the stack directory (~/muelle on
-contavm):
-
-    # dry run — prints before/after per template, writes nothing
-    docker compose exec -T backend bench --site <site> console < template_mappings_prod.py
-    # apply — only with the explicit flag, and only once the contract code is live
-    docker compose exec -T -e TEMPLATE_MAPPINGS_APPLY=1 backend bench --site <site> console < template_mappings_prod.py
-
-Self-contained on purpose: the dry run also works BEFORE the code roll, to review
-exactly what the roll's migrate will fill (frappe_whatsapp's after_migrate applies
-the same rules: fill `field_names` only when it is empty and the body has as many
-variables as the mapping). Rows are matched by template_name (or Meta actual_name);
-anything it does not recognise is listed and never touched. Sample values are
-printed only for review; they are never used as values. Apply refuses to run on a site without the contract
-(`frappe_whatsapp.template_vars`): the old send path would read these keys as
-fieldnames and send empty parameters.
-
-The console reads this file statement by statement, and functions, generators and
-comprehensions defined there do not see its globals: the script is flat top-level
-code (plain loops only) with no blank lines inside a block. Keep MAPPINGS equal to the apps' DEFAULT_MAPPINGS (taller, doco,
-doco_marketing); the script reports any drift when the code is installed.
-"""
+"""Preview or apply the shipped WhatsApp template variable mappings on one site."""
 
 import os
 import re

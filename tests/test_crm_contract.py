@@ -1,16 +1,4 @@
-"""Every call frappe_whatsapp makes into CRM binds to the pinned CRM source.
-
-43b1b33 hands governed sends to `crm.api.outbox_bridge`, so this app must ship
-with the CRM commit that defines it. A renamed function or a changed parameter
-would otherwise surface as an ImportError or TypeError on a customer's send.
-Every `from crm.api.<module> import <name>` in the app is found by AST, each
-call to that name in the importing function is bound against the signature
-the CRM source declares, and the two schema facts the bridge relies on are
-read from the same source.
-
-CRM_SOURCE must point at a checkout of the pinned CRM commit (CI: CRM_REF in
-.github/workflows/release-ci.yml). A missing checkout fails; it never skips.
-"""
+"""Every call frappe_whatsapp makes into CRM binds to the pinned CRM source."""
 
 import ast
 import inspect

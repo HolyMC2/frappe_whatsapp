@@ -1,38 +1,4 @@
-"""What goes into a template's {{1}}, {{2}}… for one record.
-
-Every path that fills a WhatsApp template asks `resolve()`: the Cloud API send
-(`WhatsApp Message.send_template`), the manual wa.me prefill (CRM's manual box,
-Taller's post-status prompt), the CRM composer's preview and the review queue.
-The API and manual modes therefore cannot disagree about a value.
-
-The mapping is `WhatsApp Templates.field_names`: comma-separated tokens in
-placeholder order, token i fills {{i}} wherever {{i}} appears in the body (so a
-body that shows {{3}} before {{2}} still gets the right values). A token is
-
-- a context key (``customer_first_name``, ``repair_order``, ``order_total``…)
-  that an app resolves for its own doctypes through the
-  ``whatsapp_template_context`` hook, or
-- a fieldname of the record, or a one-level link path (``client.first_name``),
-  which is how tenants' own mappings were written before the keys existed.
-
-``key:number`` asks for an amount without its currency symbol, for bodies that
-already print it («${{4}} MXN»).
-
-Hook shapes (any app):
-
-    whatsapp_template_context = {"Repair Order": ["myapp.wa_vars.REPAIR_ORDER"]}
-    whatsapp_template_defaults = ["myapp.wa_vars.DEFAULT_MAPPINGS"]
-
-A context entry is a dict ``{"keys": {key: label}, "resolve": fn(doc, keys) ->
-{key: value}}``; values may be str, int, date/datetime or `Money`. Providers for
-one doctype run in hook order and the first non-empty value wins. A defaults
-entry maps a template name (Meta ``actual_name``) to its token string; it fills
-`field_names` only where the tenant left it empty, and stands in for an empty
-`field_names` at resolve time.
-
-A value that resolves empty is never sent, and neither is a Meta sample value:
-the result names what is missing and every sender blocks on it.
-"""
+"""What goes into a template's {{1}}, {{2}}… for one record."""
 
 from __future__ import annotations
 
@@ -87,8 +53,7 @@ class Resolution:
 		return "\n\n".join(p for p in (body, self.footer) if p)
 
 	def body_param(self) -> Optional[str]:
-		"""{"1": v1, "2": v2, …} in numeric order, or None for a template without
-		variables. Only call when `ok`."""
+		"""{"1": v1, "2": v2, …} in numeric order, or None for a template without variables. Only call when `ok`."""
 		if not self.values:
 			return None
 		return json.dumps({k: self.values[k] for k in numeric_keys(self.values)}, ensure_ascii=False)
@@ -105,15 +70,13 @@ class Resolution:
 		}
 
 
-# --- body helpers -----------------------------------------------------------
 
 def placeholders(body: Optional[str]) -> list[int]:
 	return sorted({int(n) for n in _VAR_RE.findall(body or "")})
 
 
 def render(body: Optional[str], values: dict) -> str:
-	"""Replace each {{n}} by values[str(n)] wherever it appears; unknown or empty
-	slots keep their placeholder so a gap is visible, never silently blank."""
+	"""Replace each {{n}} by values[str(n)] wherever it appears; unknown or empty slots keep their placeholder so a gap is visible, never silently blank."""
 
 	def sub(match):
 		value = values.get(match.group(1))
@@ -130,7 +93,6 @@ def parse_tokens(raw: Optional[str]) -> list[str]:
 	return [t.strip() for t in (raw or "").split(",") if t.strip()]
 
 
-# --- registry (hooks) -------------------------------------------------------
 
 def providers(doctype: str) -> list[dict]:
 	out = []
@@ -162,9 +124,7 @@ def default_mappings() -> dict[str, str]:
 
 
 def default_for(row) -> Optional[str]:
-	"""The shipped mapping for this template, when its body has exactly as many
-	variables as the mapping has tokens (a tenant's same-named template with a
-	different body gets nothing rather than a wrong guess)."""
+	"""The shipped mapping for this template, when its body has exactly as many variables as the mapping has tokens (a tenant's same-named template with a different body gets nothing rather than a wrong guess)."""
 	defaults = default_mappings()
 	for name in (row.get("actual_name"), row.get("template_name")):
 		tokens = defaults.get((name or "").strip())
@@ -173,7 +133,6 @@ def default_for(row) -> Optional[str]:
 	return None
 
 
-# --- resolution -------------------------------------------------------------
 
 def _template_row(template: str) -> dict:
 	row = frappe.db.get_value(
@@ -192,11 +151,7 @@ def tokens_for(row) -> list[str]:
 def resolve(
 	template: str, doc=None, *, context: Optional[dict] = None, fallback_tokens: Optional[str] = None
 ) -> Resolution:
-	"""Ordered values for `template` from `doc` (any document, or None) plus
-	`context` (values the sender already computed for this event; they win over
-	the providers). `fallback_tokens` is a sender's own convention for a template
-	that has neither a mapping nor a shipped default. Never raises for a missing
-	value; check `.ok`."""
+	"""Ordered values for `template` from `doc` (any document, or None) plus `context` (values the sender already computed for this event; they win over the providers)."""
 	row = _template_row(template)
 	body = row.get("template") or ""
 	slots = placeholders(body)
@@ -255,8 +210,7 @@ def resolve_for(template: str, doctype: Optional[str], name: Optional[str], *, c
 
 
 def check_values(template: str, values: dict) -> Resolution:
-	"""Validate explicit values (a sender's or a reviewer's body_param) against the
-	template: every {{n}} in the body needs a non-empty value."""
+	"""Validate explicit values (a sender's or a reviewer's body_param) against the template: every {{n}} in the body needs a non-empty value."""
 	row = _template_row(template)
 	body = row.get("template") or ""
 	result = Resolution(template=row.name, body=body, footer=row.get("footer") or "", tokens=tokens_for(row))
@@ -296,9 +250,7 @@ def _context_values(doc, wanted: set, context: dict) -> dict:
 
 
 def _value_for(doc, token: str, resolved: dict, owned=()) -> str:
-	"""`owned`: keys a provider answers for this doctype. When the provider has no
-	value, a same-named record field must not stand in (a zero quote would print
-	as «$0.00»)."""
+	"""`owned`: keys a provider answers for this doctype."""
 	key, fmt = _split(token)
 	if key in resolved:
 		return format_value(resolved[key], fmt)
@@ -331,8 +283,7 @@ def _empty(value) -> bool:
 
 
 def format_value(value: Any, fmt: str = "") -> str:
-	"""Site-formatted text for a context value: Money with the record's currency
-	(or bare with ``:number``), dates as the site's long date, the rest as text."""
+	"""Site-formatted text for a context value: Money with the record's currency (or bare with ``:number``), dates as the site's long date, the rest as text."""
 	from frappe.utils import flt, fmt_money
 
 	if isinstance(value, Money):
@@ -377,7 +328,6 @@ def _label(doc, token: str, index: int, labels: dict) -> str:
 	return key
 
 
-# --- seeding ----------------------------------------------------------------
 
 def apply_default_mapping(doc) -> bool:
 	"""Fill an empty `field_names` from the shipped defaults. Never overwrites."""
@@ -391,12 +341,7 @@ def apply_default_mapping(doc) -> bool:
 
 
 def seed_default_mappings(apply: int = 0, verbose: int = 1) -> list[dict]:
-	"""Fill `field_names` on existing templates whose mapping is empty and whose
-	name has a shipped default. Dry run unless `apply`; prints before/after per
-	template. Rows with a tenant mapping are reported and left untouched.
-
-	    bench --site <site> execute frappe_whatsapp.template_vars.seed_default_mappings --kwargs "{'apply': 0}"
-	"""
+	"""Fill `field_names` on existing templates whose mapping is empty and whose name has a shipped default."""
 	if not frappe.db.exists("DocType", _TEMPLATES):
 		return []
 	defaults = default_mappings()
@@ -434,8 +379,7 @@ def seed_default_mappings(apply: int = 0, verbose: int = 1) -> list[dict]:
 
 
 def after_migrate():
-	"""Converge on every migrate: templates synced before an app shipped its
-	defaults get them once the code arrives. Only empty mappings are filled."""
+	"""Converge on every migrate: templates synced before an app shipped its defaults get them once the code arrives."""
 	try:
 		seed_default_mappings(apply=1, verbose=0)
 	except Exception:

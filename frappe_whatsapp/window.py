@@ -1,18 +1,4 @@
-"""The customer-service window of ONE business number, from authenticated evidence.
-
-Meta opens a 24-hour window per business phone number when the customer writes
-to it. Only processed, signature-verified webhook receipts count: a WhatsApp
-Message row, a backlogged receipt that was never processed, or a message the
-customer wrote to another of our numbers never opens this one. CRM's native
-outbox decides dispatch with `evidence(..., lock=True)`; previews ask
-`is_open()` with plain reads, so both read the same predicate.
-
-Peers are exact provider digits. The only alias accepted is Mexico's legacy
-mobile spelling (52 + 10 digits and 521 + 10 digits name the same WhatsApp
-user); any other number is matched exactly, never by its last ten digits.
-Callers turn national input into international digits first (for example
-`channel.wa_digits`, which uses the site's configured country).
-"""
+"""The customer-service window of ONE business number, from authenticated evidence."""
 
 from __future__ import annotations
 
@@ -48,13 +34,7 @@ def peer_candidates(number) -> list[str]:
 
 
 def evidence(phone_id, app_id, peer, *, now=None, lock=False):
-	"""The latest processed inbound from `peer` to this number inside the window.
-
-	Returns {"receipt", "timestamp"} or None. Future, malformed, unprocessed and
-	exactly-24-hour-old evidence never counts. With `lock`, discovery is a plain
-	read and the one chosen primary-key row is revalidated with a current read,
-	so the dispatcher never locks unrelated inbound receipts.
-	"""
+	"""The latest processed inbound from `peer` to this number inside the window."""
 	if not (phone_id and app_id and isinstance(peer, str) and peer.isdigit()):
 		return None
 	if not frappe.db.exists("DocType", RECEIPT):
@@ -77,14 +57,7 @@ def evidence(phone_id, app_id, peer, *, now=None, lock=False):
 
 
 def is_open(account, number, *, now=None, exact=False):
-	"""Preview truth for one account and recipient. Never locks, never sends.
-
-	`account` is a WhatsApp Account name or a dict with phone_id/app_id/status.
-	`exact` checks only the given spelling (a governing conversation's peer).
-	Returns {"open", "peer", "last_inbound", "closes_at", "reason"} where peer is
-	the exact spelling that wrote (or the first candidate), and reason is one of
-	None, "account_unavailable", "invalid_number" or "closed".
-	"""
+	"""Preview truth for one account and recipient. Never locks, never sends."""
 	result = frappe._dict(open=False, peer=None, last_inbound=None, closes_at=None, reason=None)
 	if isinstance(account, str):
 		account = frappe.db.get_value(

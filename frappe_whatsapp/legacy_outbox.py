@@ -1,9 +1,4 @@
-"""Final WhatsApp message scope for both transport entry points.
-
-Admin/media edges remain separate. Read/presence effects have no trustworthy
-recipient in this generic seam: they pass only under the exact-message grant that
-crm's conversation_signals lends to native_signals, and are held otherwise.
-"""
+"""Final WhatsApp message scope for both transport entry points."""
 
 from contextlib import ExitStack, contextmanager
 import json

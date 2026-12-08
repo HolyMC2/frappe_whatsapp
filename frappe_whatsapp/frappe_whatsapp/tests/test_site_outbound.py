@@ -1,12 +1,4 @@
-"""The template-variable contract (frappe_whatsapp.template_vars): one answer to
-«what fills {{n}}» for the Cloud API send and the manual wa.me prefill. No test
-here reaches Meta: sends go through TestWhatsAppMessage's Graph double.
-
-Merged here: test_transport.py, test_delivery.py, test_legacy_outbox.py.
-- test_transport: Tests for frappe_whatsapp.transport — the single Meta egress point.
-- test_delivery: The legacy status edge may trust only an actual native receipt fold.
-- test_legacy_outbox: Legacy egress scope and actual core/gateway integration; provider doubles only.
-"""
+"""The template-variable contract (frappe_whatsapp.template_vars): one answer to «what fills {{n}}» for the Cloud API send and the manual wa.me prefill."""
 
 # Copyright (c) 2022, Shridhar Patil and Contributors
 # See license.txt
@@ -312,8 +304,7 @@ class TestWhatsAppMessage(IntegrationTestCase):
         self.assertEqual(sent_data["image"]["caption"], "Image caption")
 
     def test_outgoing_image_without_text_sends_no_caption(self):
-        """A send without text stores the attachment's address as its message;
-        the customer gets the photo alone, not the address."""
+        """A send without text stores the attachment's address as its message; the customer gets the photo alone, not the address."""
         self.wamid = "wamid.test_image_bare"
         doc = frappe.get_doc({
             "doctype": "WhatsApp Message",
@@ -401,13 +392,7 @@ class TestWhatsAppMessage(IntegrationTestCase):
         self.assertEqual(doc.format_number("919900112233"), "919900112233")
 
     def test_send_read_receipt(self):
-        """Test sending a read receipt.
-
-        The fork's send fence holds read receipts before any HTTP: the body
-        names a message, not a recipient, so the conversation it touches cannot
-        be verified (legacy_outbox). The receipt is composed as before and
-        refused with that reason; nothing reaches Meta and the row is unchanged.
-        """
+        """Test sending a read receipt."""
         doc = frappe.get_doc({
             "doctype": "WhatsApp Message",
             "type": "Incoming",
@@ -492,11 +477,7 @@ class TestWhatsAppMessage(IntegrationTestCase):
         self.assertEqual(self._sent()["template"]["name"], "test_msg_template")
 
     def test_send_template_omits_static_buttons(self):
-        """Static Call Phone / Visit Website buttons must NOT appear in the
-        outgoing components payload — Meta rejects sub_type=phone_number and
-        applies static buttons from the approved template automatically.
-        See issue #188.
-        """
+        """Static Call Phone / Visit Website buttons must NOT appear in the outgoing components payload — Meta rejects sub_type=phone_number and applies static buttons from the approved template automatically."""
         self.wamid = "wamid.test_buttons"
 
         template_name = "test_msg_buttons_template-en"
@@ -1141,8 +1122,7 @@ class TestTemplateVars(IntegrationTestCase):
 
 
 class TestSendTemplateUsesTheContract(IntegrationTestCase):
-	"""The Cloud API send reads the same contract; a gap blocks before Graph.
-	Uses TestWhatsAppMessage's account fixture and Graph double."""
+	"""The Cloud API send reads the same contract; a gap blocks before Graph."""
 
 	@classmethod
 	def setUpClass(cls):
@@ -1531,8 +1511,7 @@ class TestDemoModeSuppressesEgress(unittest.TestCase):
 		frappe.db.commit()
 
 	def test_demo_never_performs_http(self):
-		"""The whole point. If either of these is called, a prospect's phone
-		could receive a real message during a sales demo."""
+		"""The whole point. If either of these is called, a prospect's phone could receive a real message during a sales demo."""
 		url = f"{_GRAPH}/v19.0/1234567890/messages"
 		with patch.object(transport, "make_post_request") as mp, \
 			patch.object(transport, "make_request") as mr, \
@@ -1552,9 +1531,7 @@ class TestDemoModeSuppressesEgress(unittest.TestCase):
 		self.assertEqual(out["contacts"][0]["wa_id"], "5215550001111")
 
 	def test_demo_template_create_is_approved(self):
-		"""A demo tenant must end up with usable templates: taller's
-		_template_for() only picks APPROVED rows, so anything else leaves the
-		demo unable to show the Recibido notification at all."""
+		"""A demo tenant must end up with usable templates: taller's _template_for() only picks APPROVED rows, so anything else leaves the demo unable to show the Recibido notification at all."""
 		url = f"{_GRAPH}/v19.0/biz-1/message_templates"
 		out = transport.api(self.name, "POST", url, data='{"category":"UTILITY"}')
 		self.assertEqual(out["status"], "APPROVED")
@@ -1597,8 +1574,7 @@ class TestLiveMode(unittest.TestCase):
 		self.assertEqual(out["messages"], payload["messages"])
 
 	def test_default_mode_is_live(self):
-		"""Existing accounts predate the field. Defaulting to Demo would
-		silently mute a tenant's production WhatsApp on upgrade."""
+		"""Existing accounts predate the field."""
 		name = _ensure_account(transport.MODE_LIVE)
 		frappe.db.set_value("WhatsApp Account", name, "mode", None)
 		frappe.clear_document_cache("WhatsApp Account", name)
@@ -1752,8 +1728,6 @@ class TestLegacyTransport(unittest.TestCase):
         self.old_request.assert_not_called()
 
     def test_a_delivered_send_to_the_short_mobile_spelling_is_success_not_a_failure(self):
-        # 2026-09-16: 52… sent, Meta answered 521… with our input echoed; the send
-        # raised, the review row went Fallido and the daily retry sent it again.
         sent = "52" + self.peer[3:]
         self.http.side_effect = lambda *a, **k: Response(payload={"messaging_product": "whatsapp",
             "contacts": [{"input": sent, "wa_id": self.peer}], "messages": [{"id": "wamid.fictional-short-spelling"}]})
@@ -2315,14 +2289,7 @@ class TestWhatsAppNotificationLog(IntegrationTestCase):
 # inbound webhook event. Appended here rather than in a new file to keep the
 # fork's divergence from upstream in as few places as possible.
 class TestWhatsAppNotificationLogRetention(IntegrationTestCase):
-    """The Log Settings contract + the purge window.
-
-    `clear_old_logs` commits by design (a long backlog must not sit in one
-    transaction), so every call goes through `_clear`, which patches
-    frappe.db.commit to a no-op — otherwise these tests would permanently
-    delete this site's real notification rows. Fixtures are inserted with raw
-    SQL: the subject is the purge, not insert-time validation.
-    """
+    """The Log Settings contract + the purge window."""
 
     DEFAULT_DAYS = 90
     PREFIX = "g7ret-wnl-"
@@ -2345,17 +2312,7 @@ class TestWhatsAppNotificationLogRetention(IntegrationTestCase):
         )
 
     def _row(self, suffix, age_days, age_hours=0):
-        """Insert a fixture row aged on THE SITE'S CLOCK.
-
-        `creation` is written by frappe from now_datetime() — a naive datetime
-        on the site's timezone — and clear_old_logs builds its cutoff the same
-        way. MariaDB's own NOW() is UTC on this estate (time_zone=SYSTEM), so
-        ageing a fixture with DATE_SUB(NOW(), ...) put it on a DIFFERENT clock
-        than the code under test, which left the window's LAST DAY untestable:
-        the edge row lived or died depending on the hour the suite ran.
-        `age_hours` is added to the age, so a NEGATIVE value makes the row that
-        much younger than `age_days`.
-        """
+        """Insert a fixture row aged on THE SITE'S CLOCK."""
         name = self.PREFIX + suffix
         created = add_to_date(now_datetime(), days=-age_days, hours=-age_hours)
         frappe.db.sql(
@@ -2396,18 +2353,7 @@ class TestWhatsAppNotificationLogRetention(IntegrationTestCase):
             return controller.clear_old_logs(days)
 
     def test_the_window_edge_is_measured_in_hours_on_the_site_clock(self):
-        """The LAST DAY of the window — what two different clocks got wrong.
-
-        A row one hour INSIDE `days` must stay and one hour PAST it must go, at
-        every wall-clock hour, whether the site's timezone is ahead of UTC
-        (Asia/Kolkata on doco-mirror) or behind it (America/Mazatlan on the
-        tenants). Two cutoffs broke that: `add_days(today(), -days)` truncated
-        to site midnight, so a row `days` old plus an hour survived for as many
-        hours as the site's day was old — the books_chat_log failure w15
-        reported — and a `DATE_SUB(NOW(), ...)` cutoff measures from MariaDB's
-        UTC, which purges up to 7 h EARLY on a Mazatlan tenant. Both are now
-        built from now_datetime(), the clock `creation` itself carries.
-        """
+        """The LAST DAY of the window — what two different clocks got wrong."""
         just_inside = self._row("edge_inside", self.DEFAULT_DAYS, age_hours=-1)  # days - 1 h
         just_outside = self._row("edge_outside", self.DEFAULT_DAYS, age_hours=1)  # days + 1 h
         self._clear(self.DEFAULT_DAYS)
@@ -2416,10 +2362,7 @@ class TestWhatsAppNotificationLogRetention(IntegrationTestCase):
         self.assertNotIn(just_outside, survivors, "one hour PAST the window must go")
 
     def test_the_purge_returns_its_count_as_data(self):
-        """A purge summary must be reachable without scraping stdout:
-        `frappe.logger(...).info(...)` writes NOTHING on the lab, on cell-0 or
-        on the boat site (frappe's default level is WARNING only when
-        _dev_server is set, ERROR otherwise, and DEV_SERVER is unset)."""
+        """A purge summary must be reachable without scraping stdout: `frappe.logger(...).info(...)` writes NOTHING on the lab, on cell-0 or on the boat site (frappe's default level is WARNING only when _dev_server is set, ERROR otherwise, and DEV_SERVER is unset)."""
         self.assertEqual(self._clear_count(self.DEFAULT_DAYS), 0)
         self._row("old_a", self.DEFAULT_DAYS + 40)
         self._row("old_b", self.DEFAULT_DAYS + 41)
@@ -2429,9 +2372,7 @@ class TestWhatsAppNotificationLogRetention(IntegrationTestCase):
         self.assertEqual(self._clear_count(0), 0, "disabled returns 0, not None")
 
     def test_log_settings_accepts_this_doctype(self):
-        """Log Settings validates every logs_to_clear row against its LogType
-        protocol and SILENTLY DELETES the ones that fail — so without
-        clear_old_logs, boat's LOG_RETENTION entry would register nothing."""
+        """Log Settings validates every logs_to_clear row against its LogType protocol and SILENTLY DELETES the ones that fail — so without clear_old_logs, boat's LOG_RETENTION entry would register nothing."""
         from frappe.core.doctype.log_settings.log_settings import _supports_log_clearing
 
         _supports_log_clearing.clear_cache()  # @site_cache memoises per process

@@ -1,14 +1,4 @@
-"""Build a local WhatsApp Flow from a caller's field spec, without calling Meta.
-
-Other apps (e.g. a CRM form) describe screens and input fields; this module
-turns them into the existing WhatsApp Flow / Flow Screen / Flow Field records,
-whose controller renders the Flow JSON. Creating, uploading and publishing at
-Meta stay explicit actions on the WhatsApp Flow document.
-
-A flow that Meta already knows (has a flow_id) is never rewritten in place: a
-published flow's JSON is frozen at Meta, so a changed spec becomes a new local
-draft that must be published on its own.
-"""
+"""Build a local WhatsApp Flow from a caller's field spec, without calling Meta."""
 
 import hashlib
 import json
@@ -104,18 +94,7 @@ def _rows(spec: dict):
 
 
 def sync_flow(spec: dict, *, whatsapp_account: str, current: str | None = None, current_hash: str | None = None) -> dict:
-	"""Create or update the local WhatsApp Flow for `spec`.
-
-	spec = {"flow_name", "category", "cta", "screens": [{"title", "fields": [
-	    {"name", "type", "label", "required", "helper", "options": [{"id", "title"}]}]}]}
-
-	`current`/`current_hash` are the flow previously built for the same source and
-	the spec_hash it was built from (the caller stores both). The flow is updated in
-	place only while Meta does not know it yet.
-
-	Returns {"flow", "spec_hash", "changed", "replaced"} (replaced: the previous
-	flow a changed spec superseded, else None).
-	"""
+	"""Create or update the local WhatsApp Flow for `spec`."""
 	screens, fields = _rows(spec)
 	digest = spec_hash(spec)
 	previous = frappe.get_doc("WhatsApp Flow", current) if current and frappe.db.exists("WhatsApp Flow", current) else None

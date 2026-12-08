@@ -1,8 +1,4 @@
-"""Durable Meta inbound work. No provider submissions belong in this consumer.
-
-Only run_receipt owns worker commit/rollback. record_events participates in the
-caller's transaction. The scheduler recovers lost enqueue and expired claims.
-"""
+"""Durable Meta inbound work. No provider submissions belong in this consumer."""
 from __future__ import annotations
 
 import hashlib
@@ -23,8 +19,7 @@ MAX_PAYLOAD = 128 * 1024
 # A person's message rides `short` (one consumer on Muelle cells). The sent,
 # delivered and read statuses that follow every outgoing message are bookkeeping
 # (their order is kept by rank in _apply_message_status), so they ride `default`
-# and a message never queues behind them (docomexico 2026-12-01: an answer to the
-# assistant waited 10 s behind four statuses).
+# and a message never queues behind them.
 MESSAGE_QUEUE = "short"
 STATUS_QUEUE = "default"
 # Messages Meta delivered that no worker has consumed yet, per sender: a domain app
@@ -73,11 +68,7 @@ def _prepare(event):
 
 
 def record_events(events: list[dict]) -> list[str]:
-    """Insert all authenticated events before the request's normal commit.
-
-    Duplicate event identity retains its first evidence. A provider edit must use
-    its own event type/version; replay never overwrites a receipt's payload.
-    """
+    """Insert all authenticated events before the request's normal commit."""
     if not isinstance(events, list) or len(events) > MAX_EVENTS:
         raise ReceiptError("invalid_batch")
     prepared = [_prepare(event) for event in events]  # validate ALL before writes
@@ -143,9 +134,7 @@ def _unmark_inbound(row):
 
 
 def pending_messages_from(sender, fresh=INBOUND_FRESH):
-    """How many messages from this WhatsApp sender arrived in the last `fresh`
-    seconds and no worker has consumed yet. A hint for replies that would be
-    stale by the time they arrive; 0 when unknown."""
+    """How many messages from this WhatsApp sender arrived in the last `fresh` seconds and no worker has consumed yet."""
     try:
         entries = frappe.cache.hgetall(INBOUND_KEY.format(str(sender))) or {}
     except Exception:

@@ -1,12 +1,4 @@
-"""Frozen WA gateway: fake provider only, no live sends or database writes.
-
-Merged here: test_transport.py, test_document_window.py, test_native_bridge.py, test_native_signals.py, test_import_notices.py.
-- test_transport: Tests for frappe_whatsapp.transport — the single Meta egress point.
-- test_document_window: Account-scoped window evidence, private session documents and the outgoing default.
-- test_native_bridge: 43b1b33: sends to a natively governed customer go to CRM's durable outbox, not to Meta.
-- test_native_signals: Read and «escribiendo…» on one exact customer message (native_signals + the guard).
-- test_import_notices: A muted Data Import sends no WhatsApp notices; everything else still does.
-"""
+"""Frozen WA gateway: fake provider only, no live sends or database writes."""
 
 
 import copy
@@ -561,12 +553,7 @@ class TestReceiptEgress(unittest.TestCase):
 
 
 class TestEgressInvariant(unittest.TestCase):
-	"""Nothing outside transport.py may talk to Meta directly.
-
-	This is the test that keeps the design honest. A demo_mode check at each
-	call site is 29 chances to forget one, and forgetting means a live message
-	during a demo. If someone adds a raw call, this fails and names the file.
-	"""
+	"""Nothing outside transport.py may talk to Meta directly."""
 
 	#: whatsapp_templates._prepare_remote_file downloads an arbitrary,
 	#: caller-supplied file URL to attach to a template. It is not an account
@@ -837,8 +824,7 @@ class TestLegacySendTemplateGuards(unittest.TestCase):
 
 
 class TestControllerBoundary(unittest.TestCase):
-	"""Every outgoing send (API insert, CRM composer, retry) passes the business
-	guard and the site-file check before anything is uploaded or queued."""
+	"""Every outgoing send (API insert, CRM composer, retry) passes the business guard and the site-file check before anything is uploaded or queued."""
 
 	def setUp(self):
 		self.account = frappe._dict(name="acct", url="https://graph.facebook.com", version="v23.0", phone_id="991122")

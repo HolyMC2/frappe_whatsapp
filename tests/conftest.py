@@ -1,9 +1,4 @@
-"""Bench-free suite: install the Frappe stand-in before any test module imports the app.
-
-These tests patch every Frappe call they make and run where Frappe is not
-installed (the release CI lane). On a bench, run the app's own suites with
-`bench run-tests --app frappe_whatsapp` instead.
-"""
+"""Bench-free suite: install the Frappe stand-in before any test module imports the app."""
 
 import pathlib
 import sys

@@ -1,8 +1,4 @@
-"""Account-scoped coexistence intake. No sends, profile merges, or media fetches.
-
-Only raw Meta SMB echo envelopes are supported. BSP history/state-sync examples
-are not an alternative public authentication envelope.
-"""
+"""Account-scoped coexistence intake. No sends, profile merges, or media fetches."""
 
 import copy
 import json

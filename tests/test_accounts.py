@@ -1,10 +1,4 @@
-"""Read-only health boundary: provider doubles and rollback-only SQL evidence.
-
-Merged here: test_channel.py, test_ticket_number.py, test_flow_builder.py.
-- test_channel: One site-wide WhatsApp channel: API when connected, wa.me otherwise, never both.
-- test_ticket_number: The shop's WhatsApp on its tickets: learned from Meta's messages, typed number first, switchable.
-- test_flow_builder: A caller's field spec as WhatsApp Flow rows: Meta limits, screen ids, no Meta call.
-"""
+"""Read-only health boundary: provider doubles and rollback-only SQL evidence."""
 
 import json
 import unittest

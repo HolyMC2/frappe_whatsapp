@@ -1,7 +1,4 @@
-"""Bound the durable WA message atom before entering customer control.
-
-Called by the receipt consumer before ordinary incoming-message projection.
-"""
+"""Bound the durable WA message atom before entering customer control."""
 
 import hashlib
 import json
