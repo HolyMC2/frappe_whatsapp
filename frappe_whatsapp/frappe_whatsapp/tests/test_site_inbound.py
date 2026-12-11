@@ -2273,8 +2273,10 @@ class TestFlowEndpointOnSite(IntegrationTestCase__flow_endpoint):
         self.assertEqual(frappe.db.count("Error Log", {"method": flow_endpoint.LOG_TITLE}), self.logs)
 
     def test_post_only(self):
-        self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[flow_endpoint.handle_flow_request],
-                         ["POST"])
+        self.assertEqual(
+            list(frappe.allowed_http_methods_for_whitelisted_func[flow_endpoint.handle_flow_request]),
+            ["POST"],
+        )
         with self.assertRaises(frappe.PermissionError):
             self.call(self.exchange(), method="GET")
         self.assert_unchanged()
