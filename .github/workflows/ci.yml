@@ -15,7 +15,7 @@ concurrency:
 # Frappe 16, and its bench tests import crm. Test that pairing, at the same
 # CRM pin release-ci.yml checks the bridge contract against.
 env:
-  CRM_REF: 378a88d65f35cadd0982e18bcc63bac04d531ad9
+  CRM_REF: dff336090e010d0beb6e59eded060b1f410f28e7
 
 jobs:
   tests:

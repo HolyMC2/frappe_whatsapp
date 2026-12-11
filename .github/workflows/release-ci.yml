@@ -46,7 +46,7 @@ permissions:
   contents: read
 
 env:
-  CRM_REF: 378a88d65f35cadd0982e18bcc63bac04d531ad9
+  CRM_REF: dff336090e010d0beb6e59eded060b1f410f28e7
 
 jobs:
   checks:
