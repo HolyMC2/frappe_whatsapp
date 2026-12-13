@@ -15,7 +15,7 @@ NO_META = AssertionError("a refused flow action must not reach Meta")
 
 class TestImportLimit(unittest.TestCase):
     def test_an_empty_limit_reads_at_most_the_cap(self):
-        for limit in (None, "", 0, "0"):
+        for limit in (None, "", 0, "0", "00", "000"):
             with self.subTest(limit=limit):
                 self.assertEqual(bulk_messaging._import_limit(limit), bulk_messaging.MAX_IMPORT_RECIPIENTS)
 
@@ -26,7 +26,7 @@ class TestImportLimit(unittest.TestCase):
                          bulk_messaging.MAX_IMPORT_RECIPIENTS)
 
     def test_a_negative_fractional_or_oversized_limit_is_refused(self):
-        for limit in (-1, "-5", "2.5", "many", bulk_messaging.MAX_IMPORT_RECIPIENTS + 1):
+        for limit in (-1, "-5", "2.5", "many", "²", True, False, bulk_messaging.MAX_IMPORT_RECIPIENTS + 1):
             with self.subTest(limit=limit), self.assertRaises(frappe.ValidationError):
                 bulk_messaging._import_limit(limit)
 

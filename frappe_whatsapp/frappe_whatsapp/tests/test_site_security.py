@@ -176,7 +176,7 @@ class TestWhitelistedPermissions(SecurityCase):
         recipients = frappe.get_doc({"doctype": "WhatsApp Recipient List", "list_name": "Test WA Security List 3"})
         recipients.append("recipients", {"mobile_number": "15555550100"})
         recipients.insert(ignore_permissions=True)
-        for limit in (-1, "-5", bulk_messaging.MAX_IMPORT_RECIPIENTS + 1, "2.5", "many"):
+        for limit in (-1, "-5", bulk_messaging.MAX_IMPORT_RECIPIENTS + 1, "2.5", "many", "²"):
             with self.subTest(limit=limit), self.assertRaises(frappe.ValidationError):
                 bulk_messaging.import_recipients(list_name=recipients.name, doctype="User",
                                                  mobile_field="mobile_no", limit=limit)
@@ -185,10 +185,12 @@ class TestWhitelistedPermissions(SecurityCase):
         recipients = frappe.get_doc({"doctype": "WhatsApp Recipient List", "list_name": "Test WA Security List 4"})
         recipients.append("recipients", {"mobile_number": "15555550100"})
         recipients.insert(ignore_permissions=True)
-        with patch("frappe.get_list", return_value=[frappe._dict(mobile_no="15555550101")]) as get_list:
-            bulk_messaging.import_recipients(list_name=recipients.name, doctype="User", mobile_field="mobile_no",
-                                             limit=0)
-        self.assertEqual(get_list.call_args.kwargs["limit"], bulk_messaging.MAX_IMPORT_RECIPIENTS)
+        for limit in (0, "00", "000"):
+            with self.subTest(limit=limit), \
+                    patch("frappe.get_list", return_value=[frappe._dict(mobile_no="15555550101")]) as get_list:
+                bulk_messaging.import_recipients(list_name=recipients.name, doctype="User", mobile_field="mobile_no",
+                                                 limit=limit)
+                self.assertEqual(get_list.call_args.kwargs["limit"], bulk_messaging.MAX_IMPORT_RECIPIENTS)
 
     def test_template_sync_needs_write_on_templates(self):
         self.as_user(OUTSIDER)

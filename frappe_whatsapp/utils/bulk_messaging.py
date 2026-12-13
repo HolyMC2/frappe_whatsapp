@@ -41,10 +41,16 @@ def import_recipients(list_name, doctype, mobile_field, name_field=None, filters
 
 def _import_limit(limit):
     """The number of records an import may read: the given limit, or the cap when none is given."""
-    text = "" if limit is None else str(limit).strip()
-    # 0 is what the list form sends when its Import Limit field is left empty.
-    if text in ("", "0"):
-        return MAX_IMPORT_RECIPIENTS
-    if not text.isdigit() or int(text) > MAX_IMPORT_RECIPIENTS:
+    if isinstance(limit, bool):
         frappe.throw(_("The import limit must be a whole number from 1 to {0}.").format(MAX_IMPORT_RECIPIENTS))
-    return int(text)
+    text = "" if limit is None else str(limit).strip()
+    if text == "":
+        return MAX_IMPORT_RECIPIENTS
+    if not (text.isascii() and text.isdigit()):
+        frappe.throw(_("The import limit must be a whole number from 1 to {0}.").format(MAX_IMPORT_RECIPIENTS))
+    count = int(text)
+    if count == 0:
+        return MAX_IMPORT_RECIPIENTS
+    if count > MAX_IMPORT_RECIPIENTS:
+        frappe.throw(_("The import limit must be a whole number from 1 to {0}.").format(MAX_IMPORT_RECIPIENTS))
+    return count
