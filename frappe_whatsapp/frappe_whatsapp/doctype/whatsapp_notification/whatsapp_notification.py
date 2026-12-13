@@ -319,8 +319,8 @@ class WhatsAppNotification(Document):
             success = True
 
         except Exception as e:
-            response = transport.provider_error()
-            error_message = response.get('Error', response.get("message")) or str(e)
+            error = transport.provider_error()
+            error_message = error.get('Error', error.get("message")) or str(e)
 
             frappe.msgprint(
                 f"Failed to trigger whatsapp message: {error_message}",
@@ -328,10 +328,7 @@ class WhatsAppNotification(Document):
                 alert=True
             )
         finally:
-            if not success:
-                meta = {"error": error_message}
-            else:
-                meta = frappe.flags.integration_request.json()
+            meta = response if success else {"error": error_message}
             frappe.get_doc({
                 "doctype": "WhatsApp Notification Log",
                 "template": self.template,

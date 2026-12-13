@@ -2169,6 +2169,27 @@ class TestWhatsAppNotification(IntegrationTestCase):
         self.assertEqual(sent_data["type"], "template")
         self.assertEqual(sent_data["template"]["name"], "test_notif_template")
 
+    def _last_log(self):
+        return json.loads(frappe.get_last_doc("WhatsApp Notification Log", filters={"template": "test_notif_template-en"}).meta_data)
+
+    def test_send_template_message_logs_metas_reply(self):
+        self.wamid = "wamid.notif_log_1"
+        doc = self._make_notification(notification_name="Test Notif Log", field_name="mobile_no")
+        user = frappe.get_doc("User", "Administrator")
+        user.mobile_no = "919900112233"
+        doc.send_template_message(user)
+        self.assertEqual(self._last_log()["messages"], [{"id": "wamid.notif_log_1"}])
+
+    def test_send_template_message_logs_a_demo_send(self):
+        doc = self._make_notification(notification_name="Test Notif Demo Log", field_name="mobile_no")
+        user = frappe.get_doc("User", "Administrator")
+        user.mobile_no = "919900112233"
+        frappe.flags.integration_request = None
+        with patch.object(transport, "is_demo", return_value=True):
+            doc.send_template_message(user)
+        self.http.assert_not_called()
+        self.assertTrue(self._last_log()["messages"][0]["id"].startswith(transport.DEMO_ID_PREFIX))
+
     def test_send_template_message_with_condition(self):
         """Test that condition evaluation works."""
         self.wamid = "wamid.notif_cond_1"
