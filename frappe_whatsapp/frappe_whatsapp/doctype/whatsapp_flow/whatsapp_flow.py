@@ -333,13 +333,24 @@ class WhatsAppFlow(Document):
         except json.JSONDecodeError:
             return []
 
+    # Every whitelisted action below starts here. A caller that has already authorized the
+    # user for this one flow (a manager-gated endpoint) sets flags.ignore_permissions, which
+    # this check and the actions' own save() both honour.
+    def _account_for_change(self):
+        """The flow's WhatsApp Account, once the user may change this flow and read that account."""
+        self.check_permission("write")
+        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
+        if not self.flags.ignore_permissions:
+            account.check_permission("read")
+        return account
+
     @frappe.whitelist(methods=["POST"])
     def create_on_whatsapp(self):
         """Create the flow on WhatsApp Business API."""
+        account = self._account_for_change()
         if self.flow_id:
             frappe.throw(_("Flow already exists on WhatsApp. Use update instead."))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         # Create the flow
@@ -371,10 +382,10 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def upload_flow_json(self):
         """Upload flow JSON to WhatsApp."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow must be created on WhatsApp first"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         url = f"{account.url}/{account.version}/{self.flow_id}/assets"
@@ -412,13 +423,13 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def publish_flow(self):
         """Publish the flow to make it available for use."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow must be created on WhatsApp first"))
 
         if self.status == "Published":
             frappe.throw(_("Flow is already published"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         url = f"{account.url}/{account.version}/{self.flow_id}/publish"
@@ -447,10 +458,10 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def deprecate_flow(self):
         """Deprecate the flow."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow must be created on WhatsApp first"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         url = f"{account.url}/{account.version}/{self.flow_id}/deprecate"
@@ -473,10 +484,10 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def delete_from_whatsapp(self):
         """Delete the flow from WhatsApp."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow does not exist on WhatsApp"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         url = f"{account.url}/{account.version}/{self.flow_id}"
@@ -501,10 +512,10 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def get_flow_preview(self):
         """Get the preview URL for the flow."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow must be created on WhatsApp first"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         url = f"{account.url}/{account.version}/{self.flow_id}?fields=preview.invalidate(false)"
@@ -538,6 +549,7 @@ class WhatsAppFlow(Document):
             phone_number: Phone number to send to (must be a test number for draft flows)
             message: Optional message body
         """
+        self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow must be created on WhatsApp first"))
 
@@ -563,10 +575,10 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def get_flow_status(self):
         """Get flow status and validation errors from WhatsApp."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow must be created on WhatsApp first"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         url = f"{account.url}/{account.version}/{self.flow_id}?fields=id,name,status,categories,validation_errors,json_version,data_api_version,data_channel_uri,preview,whatsapp_business_account"
@@ -615,10 +627,10 @@ class WhatsAppFlow(Document):
     @frappe.whitelist(methods=["POST"])
     def sync_from_whatsapp(self):
         """Sync flow details from WhatsApp."""
+        account = self._account_for_change()
         if not self.flow_id:
             frappe.throw(_("Flow ID is required to sync"))
 
-        account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
         token = account.get_password("token")
 
         # Get flow details

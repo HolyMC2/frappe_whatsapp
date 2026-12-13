@@ -72,11 +72,7 @@ class BulkWhatsAppMessage(Document):
                 )
     
     def create_single_message(self, recipient):
-        """Create a single message in the queue"""
-        # message_content = self.message_content
-        
-        # Replace variables in the message if any
-        self.status == "In Progress"
+        """Worker entry: send one recipient's message and count it toward the bulk's completion."""
         if recipient.get("recipient_data"):
             try:
                 variables = json.loads(recipient.get("recipient_data", "{}"))
@@ -118,14 +114,43 @@ class BulkWhatsAppMessage(Document):
         
         # Set status to queued
         wa_message.status = "Queued"
+        savepoint = "bulk_message_" + frappe.generate_hash(length=8)
+        frappe.db.savepoint(savepoint)
         try:
             wa_message.insert(ignore_permissions=True)
+            failed = False
         except Exception:
-            self.db_set("status", "Partially Failed")
-        # Update message count
-        self.db_set("sent_count", cint(self.sent_count) + 1)
-        if self.recipient_count == self.sent_count:
-            self.db_set("status", "Completed")
+            frappe.db.rollback(save_point=savepoint)
+            frappe.log_error(title=f"WhatsApp bulk message not sent: {self.name}")
+            failed = True
+        self._count_processed(failed)
+
+    def _count_processed(self, failed):
+        """Add one processed recipient atomically; the worker that reaches the total closes the bulk."""
+        # The recipient's send is final, so keep it, and start the counter update in a fresh
+        # transaction: on MariaDB's snapshot isolation an UPDATE of a row that another worker
+        # changed after this transaction first read it fails instead of waiting.
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see the comment above
+        frappe.db.sql(
+            """update `tabBulk WhatsApp Message`
+            set sent_count = sent_count + 1,
+                status = if(%(failed)s, 'Partially Failed', status)
+            where name = %(name)s""",
+            {"failed": int(failed), "name": self.name},
+        )
+        # This transaction now holds the row lock, so these values are this worker's own.
+        processed, total, status = frappe.db.get_value(
+            self.doctype, self.name, ["sent_count", "recipient_count", "status"]
+        )
+        self.sent_count, self.status = processed, status
+        if cint(processed) < cint(total):
+            return
+        failed_messages = frappe.db.count(
+            "WhatsApp Message", {"bulk_message_reference": self.name, "status": "Failed"}
+        )
+        final = "Partially Failed" if status == "Partially Failed" or failed_messages else "Completed"
+        frappe.db.set_value(self.doctype, self.name, "status", final, update_modified=False)
+        self.status = final
 
     def retry_failed(self):
         """Retry failed messages by re-sending to Meta.

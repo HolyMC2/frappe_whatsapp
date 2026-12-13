@@ -1,13 +1,14 @@
 """Who may call each whitelisted WhatsApp method, which HTTP verbs it takes, and the webhook's guest edges."""
 
 import json
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import frappe
 import pymysql
 import requests
 
 from frappe_whatsapp import transport
+from frappe_whatsapp import flow_builder
 from frappe_whatsapp import webhook_receipts as receipts
 from frappe_whatsapp.demo import (
     simulate_conversation,
@@ -102,8 +103,6 @@ class SecurityCase(IntegrationTestCase):
     def as_user(self, user):
         frappe.set_user(user)
 
-
-class TestWhitelistedPermissions(SecurityCase):
     def _bulk(self, status="Queued", sent=2, recipients=2):
         frappe.db.delete("Bulk WhatsApp Message", {"name": BULK})
         frappe.db.delete("WhatsApp Message", {"bulk_message_reference": BULK})
@@ -128,6 +127,8 @@ class TestWhitelistedPermissions(SecurityCase):
         doc.db_insert()
         return frappe.get_doc("WhatsApp Message", doc.name)
 
+
+class TestWhitelistedPermissions(SecurityCase):
     def test_state_changing_methods_take_post_only(self):
         for fn in POST_ONLY:
             with self.subTest(fn.__qualname__):
@@ -171,25 +172,23 @@ class TestWhitelistedPermissions(SecurityCase):
         with self.assertRaises(frappe.PermissionError):
             bulk_messaging.import_recipients(list_name=recipients.name, doctype="User", mobile_field="mobile_no")
 
-    def test_bulk_status_job_is_not_an_http_method(self):
-        self.assertNotIn(bulk_messaging.schedule_bulk_messages, frappe.whitelisted)
+    def test_recipient_import_refuses_a_negative_or_oversized_limit(self):
+        recipients = frappe.get_doc({"doctype": "WhatsApp Recipient List", "list_name": "Test WA Security List 3"})
+        recipients.append("recipients", {"mobile_number": "15555550100"})
+        recipients.insert(ignore_permissions=True)
+        for limit in (-1, "-5", bulk_messaging.MAX_IMPORT_RECIPIENTS + 1, "2.5", "many"):
+            with self.subTest(limit=limit), self.assertRaises(frappe.ValidationError):
+                bulk_messaging.import_recipients(list_name=recipients.name, doctype="User",
+                                                 mobile_field="mobile_no", limit=limit)
 
-    def test_bulk_status_job_marks_a_finished_bulk_with_failures_partially_failed(self):
-        self._bulk(sent=2, recipients=2)
-        self._message(status="Failed", bulk=BULK)
-        bulk_messaging.schedule_bulk_messages()
-        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, "status"), "Partially Failed")
-
-    def test_bulk_status_job_marks_a_clean_finished_bulk_completed(self):
-        self._bulk(sent=2, recipients=2)
-        bulk_messaging.schedule_bulk_messages()
-        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, "status"), "Completed")
-
-    def test_bulk_status_job_leaves_an_unfinished_bulk_queued(self):
-        self._bulk(sent=1, recipients=2)
-        self._message(status="Failed", bulk=BULK)
-        bulk_messaging.schedule_bulk_messages()
-        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, "status"), "Queued")
+    def test_recipient_import_without_a_limit_reads_at_most_the_cap(self):
+        recipients = frappe.get_doc({"doctype": "WhatsApp Recipient List", "list_name": "Test WA Security List 4"})
+        recipients.append("recipients", {"mobile_number": "15555550100"})
+        recipients.insert(ignore_permissions=True)
+        with patch("frappe.get_list", return_value=[frappe._dict(mobile_no="15555550101")]) as get_list:
+            bulk_messaging.import_recipients(list_name=recipients.name, doctype="User", mobile_field="mobile_no",
+                                             limit=0)
+        self.assertEqual(get_list.call_args.kwargs["limit"], bulk_messaging.MAX_IMPORT_RECIPIENTS)
 
     def test_template_sync_needs_write_on_templates(self):
         self.as_user(OUTSIDER)
@@ -351,3 +350,103 @@ class TestConcurrentWebhookDelivery(SecurityCase):
             names = receipts.record_events([self.event, dict(self.event)])
         self.assertEqual(names, [self.key, self.key])
         self.assertEqual(frappe.db.count(receipts.DOCTYPE, {"event_key": self.key}), 1)
+
+
+class TestFlowActions(SecurityCase):
+    """Every WhatsApp Flow action needs write on the flow; a caller that authorized the user itself sets the flag."""
+
+    def setUp(self):
+        super().setUp()
+        spec = {"flow_name": "Test WA Security Flow", "screens": [
+            {"title": "Datos", "fields": [{"name": "first_name", "type": "TextInput", "label": "Nombre"}]}]}
+        self.flow = flow_builder.sync_flow(spec, whatsapp_account=ACCOUNT)["flow"]
+        frappe.db.set_value("WhatsApp Flow", self.flow, "flow_id", "4410077")
+
+    def test_each_action_needs_write_on_the_flow(self):
+        flow = frappe.get_doc("WhatsApp Flow", self.flow)
+        actions = (
+            flow.create_on_whatsapp, flow.upload_flow_json, flow.publish_flow, flow.deprecate_flow,
+            flow.delete_from_whatsapp, flow.get_flow_preview, lambda: flow.send_test("15555550123"),
+            flow.get_flow_status, flow.sync_from_whatsapp,
+        )
+        self.as_user(OUTSIDER)
+        with patch("frappe_whatsapp.transport.raw", side_effect=NO_META) as raw, \
+                patch("frappe_whatsapp.transport.api", side_effect=NO_META) as api:
+            for action in actions:
+                with self.subTest(action), self.assertRaises(frappe.PermissionError):
+                    action()
+        raw.assert_not_called()
+        api.assert_not_called()
+        self.assertFalse(frappe.db.exists("WhatsApp Message", {"flow": self.flow}))
+
+    def test_a_caller_that_authorized_the_user_publishes_through_the_flag(self):
+        flow = frappe.get_doc("WhatsApp Flow", self.flow)
+        flow.flags.ignore_permissions = True
+        self.as_user(OUTSIDER)
+        with patch("frappe_whatsapp.transport.raw", return_value=Mock(status_code=200)) as raw:
+            flow.publish_flow()
+        self.assertTrue(raw.call_args.args[2].endswith("/4410077/publish"))
+        self.assertEqual(frappe.db.get_value("WhatsApp Flow", self.flow, "status"), "Published")
+
+
+class TestBulkCompletion(SecurityCase):
+    """Bulk workers count each recipient once and the last one closes the bulk, on MariaDB's snapshot isolation."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self):
+        frappe.db.rollback()
+        frappe.db.delete("Bulk WhatsApp Message", {"name": BULK})
+        frappe.db.delete("WhatsApp Message", {"bulk_message_reference": BULK})
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the worker under test commits its count
+
+    def _loaded_bulk(self, sent):
+        self._bulk(sent=sent)
+        return frappe.get_doc("Bulk WhatsApp Message", BULK)
+
+    def test_the_last_recipient_closes_a_clean_bulk_completed(self):
+        doc = self._loaded_bulk(sent=1)
+        doc._count_processed(failed=False)
+        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, ["sent_count", "status"]),
+                         (2, "Completed"))
+
+    def test_a_failed_send_marks_the_bulk_partially_failed_for_good(self):
+        doc = self._loaded_bulk(sent=0)
+        doc._count_processed(failed=True)
+        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, "status"), "Partially Failed")
+        frappe.get_doc("Bulk WhatsApp Message", BULK)._count_processed(failed=False)
+        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, ["sent_count", "status"]),
+                         (2, "Partially Failed"))
+
+    def test_a_message_meta_refused_marks_the_finished_bulk_partially_failed(self):
+        doc = self._loaded_bulk(sent=1)
+        self._message(status="Failed", bulk=BULK)
+        doc._count_processed(failed=False)
+        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, "status"), "Partially Failed")
+
+    def test_an_unfinished_bulk_stays_queued(self):
+        doc = self._loaded_bulk(sent=0)
+        doc._count_processed(failed=False)
+        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, ["sent_count", "status"]),
+                         (1, "Queued"))
+
+    def test_a_count_another_worker_committed_after_this_snapshot_is_kept(self):
+        self._bulk(sent=0)
+        frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the other session must see the bulk
+        doc = frappe.get_doc("Bulk WhatsApp Message", BULK)
+        conf = frappe.conf
+        other = pymysql.connect(host=conf.db_host or "127.0.0.1", port=int(conf.db_port or 3306),
+                                user=conf.db_user or conf.db_name, password=conf.db_password,
+                                database=conf.db_name, autocommit=False)
+        try:
+            with other.cursor() as cursor:
+                cursor.execute("UPDATE `tabBulk WhatsApp Message` SET sent_count = sent_count + 1 WHERE name=%s",
+                               (BULK,))
+            other.commit()
+        finally:
+            other.close()
+        doc._count_processed(failed=False)
+        self.assertEqual(frappe.db.get_value("Bulk WhatsApp Message", BULK, ["sent_count", "status"]),
+                         (2, "Completed"))

@@ -29,7 +29,6 @@ from frappe_whatsapp.utils.bulk_messaging import (
     get_progress,
     import_recipients,
     retry_failed,
-    schedule_bulk_messages,
 )
 
 from contextlib import contextmanager
@@ -968,14 +967,6 @@ class TestBulkMessagingUtils(IntegrationTestCase):
             limit=5,
         )
         self.assertGreater(count, 0)
-
-    def test_schedule_bulk_messages(self):
-        """Test schedule_bulk_messages background job."""
-        # This just ensures the function runs without error
-        # when there are no queued bulk messages
-        schedule_bulk_messages()
-
-
 
 
 def _template(name, body, field_names="", sample_values="", actual_name=None):

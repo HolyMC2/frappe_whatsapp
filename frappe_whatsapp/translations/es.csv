@@ -31,3 +31,4 @@ Choose the document type and the mobile number field before importing,Elige el t
 The filters have a format error.,Los filtros tienen un error de formato.
 Recipient Data,Datos de destinatarios
 The recipient data has a format error.,Los datos de destinatarios tienen un error de formato.
+The import limit must be a whole number from 1 to {0}.,El límite de importación debe ser un número entero del 1 al {0}.
