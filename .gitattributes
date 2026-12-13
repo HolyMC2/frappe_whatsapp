@@ -1,0 +1,3 @@
+# Lanes add their entries at the top of the changelog; the union driver keeps both sides
+# when a rebase meets another lane's entry.
+CHANGELOG.md merge=union
