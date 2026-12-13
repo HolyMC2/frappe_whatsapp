@@ -333,7 +333,7 @@ class WhatsAppFlow(Document):
         except json.JSONDecodeError:
             return []
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def create_on_whatsapp(self):
         """Create the flow on WhatsApp Business API."""
         if self.flow_id:
@@ -368,7 +368,7 @@ class WhatsAppFlow(Document):
         except Exception as e:
             frappe.throw(_("Failed to create flow: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def upload_flow_json(self):
         """Upload flow JSON to WhatsApp."""
         if not self.flow_id:
@@ -409,7 +409,7 @@ class WhatsAppFlow(Document):
         except requests.exceptions.RequestException as e:
             frappe.throw(_("Could not send the form design to WhatsApp: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def publish_flow(self):
         """Publish the flow to make it available for use."""
         if not self.flow_id:
@@ -444,7 +444,7 @@ class WhatsAppFlow(Document):
         except Exception as e:
             frappe.throw(_("Failed to publish flow: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def deprecate_flow(self):
         """Deprecate the flow."""
         if not self.flow_id:
@@ -470,7 +470,7 @@ class WhatsAppFlow(Document):
         except Exception as e:
             frappe.throw(_("Failed to deprecate flow: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def delete_from_whatsapp(self):
         """Delete the flow from WhatsApp."""
         if not self.flow_id:
@@ -498,7 +498,7 @@ class WhatsAppFlow(Document):
         except Exception as e:
             frappe.throw(_("Failed to delete flow: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def get_flow_preview(self):
         """Get the preview URL for the flow."""
         if not self.flow_id:
@@ -530,7 +530,7 @@ class WhatsAppFlow(Document):
         except Exception as e:
             frappe.throw(_("Failed to get preview: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def send_test(self, phone_number, message=None):
         """Send a test flow message to a phone number.
 
@@ -560,7 +560,7 @@ class WhatsAppFlow(Document):
         )
         return msg.name
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def get_flow_status(self):
         """Get flow status and validation errors from WhatsApp."""
         if not self.flow_id:
@@ -612,7 +612,7 @@ class WhatsAppFlow(Document):
         except Exception as e:
             frappe.throw(_("Failed to get flow status: {0}").format(str(e)))
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def sync_from_whatsapp(self):
         """Sync flow details from WhatsApp."""
         if not self.flow_id:
@@ -695,6 +695,14 @@ class WhatsAppFlow(Document):
             return None
 
 
+def _account_for_flows(whatsapp_account, ptype):
+    """The WhatsApp Account whose token a flow action uses, once the user may `ptype` WhatsApp Flows."""
+    frappe.has_permission("WhatsApp Flow", ptype, throw=True)
+    account = frappe.get_doc("WhatsApp Account", whatsapp_account)
+    account.check_permission("read")
+    return account
+
+
 @frappe.whitelist()
 def get_whatsapp_flows(whatsapp_account):
     """Get list of all flows from WhatsApp Business Account.
@@ -705,7 +713,7 @@ def get_whatsapp_flows(whatsapp_account):
     Returns:
         List of flows from WhatsApp
     """
-    account = frappe.get_doc("WhatsApp Account", whatsapp_account)
+    account = _account_for_flows(whatsapp_account, "read")
     token = account.get_password("token")
 
     url = f"{account.url}/{account.version}/{account.business_id}/flows?fields=id,name,status,categories"
@@ -733,7 +741,7 @@ def get_whatsapp_flows(whatsapp_account):
         frappe.throw(_("Failed to fetch flows: {0}").format(str(e)))
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def import_flow_from_whatsapp(whatsapp_account, flow_id, flow_name=None):
     """Import a flow from WhatsApp into Frappe.
 
@@ -745,12 +753,12 @@ def import_flow_from_whatsapp(whatsapp_account, flow_id, flow_name=None):
     Returns:
         Name of created WhatsApp Flow document
     """
+    account = _account_for_flows(whatsapp_account, "create")
     # Check if flow already exists
     existing = frappe.db.exists("WhatsApp Flow", {"flow_id": flow_id})
     if existing:
         frappe.throw(_("Flow already exists: {0}").format(existing))
 
-    account = frappe.get_doc("WhatsApp Account", whatsapp_account)
     token = account.get_password("token")
 
     # Get flow details
@@ -829,7 +837,7 @@ def fetch_flow_json_by_id(whatsapp_account, flow_id):
         return None
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def sync_all_flows(whatsapp_account):
     """Sync all flows from WhatsApp Business Account.
 
@@ -841,7 +849,7 @@ def sync_all_flows(whatsapp_account):
     Returns:
         Dict with counts: imported, updated, skipped
     """
-    account = frappe.get_doc("WhatsApp Account", whatsapp_account)
+    account = _account_for_flows(whatsapp_account, "create")
     token = account.get_password("token")
 
     url = f"{account.url}/{account.version}/{account.business_id}/flows?fields=id,name,status,categories"

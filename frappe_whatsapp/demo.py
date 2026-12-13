@@ -99,7 +99,7 @@ def _message_id() -> str:
 	return f"{transport.DEMO_ID_PREFIX}{uuid.uuid4().hex[:16]}"
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def simulate_inbound_text(
 	account: str,
 	from_number: str,
@@ -137,7 +137,7 @@ def simulate_inbound_text(
 	return {"account": doc.name, "message_id": message["id"], "simulated": True}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def simulate_inbound_reaction(
 	account: str, from_number: str, emoji: str, to_message_id: str
 ) -> dict:
@@ -157,7 +157,7 @@ def simulate_inbound_reaction(
 	return {"account": doc.name, "message_id": message["id"], "simulated": True}
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def simulate_delivery_status(
 	account: str, message_id: str, status: str = "read"
 ) -> dict:
@@ -236,7 +236,7 @@ def _parse_script(script: Any) -> list:
 	return steps
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def simulate_conversation(account: str, from_number: str, script: str) -> dict:
 	"""Replay a scripted exchange so a demo opens on a populated thread."""
 	doc = _demo_account_or_throw(account)

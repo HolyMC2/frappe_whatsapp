@@ -265,6 +265,19 @@ def _message_api(url, headers, frozen):
 				pass
 
 
+def provider_error() -> dict:
+	"""Meta's `error` object from the last Graph reply, or {} when no reply was read."""
+	reply = frappe.flags.get("integration_request")
+	if reply is None:
+		return {}
+	try:
+		body = reply.json()
+	except ValueError:
+		return {}
+	error = body.get("error") if isinstance(body, dict) else None
+	return error if isinstance(error, dict) else {}
+
+
 def post(account: Any, url: str, **kwargs) -> dict:
 	return api(account, "POST", url, **kwargs)
 

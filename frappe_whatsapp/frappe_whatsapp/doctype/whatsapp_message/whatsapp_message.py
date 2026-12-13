@@ -661,13 +661,13 @@ class WhatsAppMessage(Document):
             # the guard exists to produce. Re-raise it intact.
             raise
         except Exception as e:
-            res = frappe.flags.integration_request.json().get("error", {})
-            error_message = res.get("Error", res.get("message"))
+            res = transport.provider_error()
+            error_message = res.get("Error", res.get("message")) or str(e)
             frappe.get_doc(
                 {
                     "doctype": "WhatsApp Notification Log",
                     "template": "Text Message",
-                    "meta_data": frappe.flags.integration_request.json(),
+                    "meta_data": {"error": res},
                 }
             ).insert(ignore_permissions=True)
 
@@ -775,8 +775,9 @@ class WhatsAppMessage(Document):
 
         return number
 
-    @frappe.whitelist()
+    @frappe.whitelist(methods=["POST"])
     def send_read_receipt(self):
+        self.check_permission("write")
         data = {
             "messaging_product": "whatsapp",
             "status": "read",
@@ -815,8 +816,8 @@ class WhatsAppMessage(Document):
             # the guard exists to produce. Re-raise it intact.
             raise
         except Exception as e:
-            res = frappe.flags.integration_request.json().get("error", {})
-            error_message = res.get("Error", res.get("message"))
+            res = transport.provider_error()
+            error_message = res.get("Error", res.get("message")) or type(e).__name__
             frappe.log_error("WhatsApp API Error", f"{error_message}\n{res}")
 
 
@@ -824,7 +825,7 @@ def on_doctype_update():
     frappe.db.add_index("WhatsApp Message", ["reference_doctype", "reference_name"])
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def send_template(to, reference_doctype, reference_name, template, attach=None,
                   attach_filename=None, buttons=None, whatsapp_account=None):
     """Legacy form entry point; optional transport inputs also support document templates."""

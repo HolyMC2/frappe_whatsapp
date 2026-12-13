@@ -215,8 +215,8 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
             # the guard exists to produce. Re-raise it intact.
             raise
         except Exception as e:
-            res = frappe.flags.integration_request.json().get("error", {})
-            error_message = res.get("error_user_msg", res.get("message"))
+            res = transport.provider_error()
+            error_message = res.get("error_user_msg", res.get("message")) or str(e)
             frappe.throw(
                 msg=error_message,
                 title=res.get("error_user_title", "Error"),
@@ -312,15 +312,15 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
             # raise AttributeError on None and mask the one actionable message
             # the guard exists to produce. Re-raise it intact.
             raise
-        except Exception:
-            res = frappe.flags.integration_request.json().get("error", {})
+        except Exception as e:
+            res = transport.provider_error()
             if res.get("error_user_title") == "Message Template Not Found":
                 frappe.msgprint(
                     "Deleted locally", res.get("error_user_title", "Error"), alert=True
                 )
             else:
                 frappe.throw(
-                    msg=res.get("error_user_msg"),
+                    msg=res.get("error_user_msg") or str(e),
                     title=res.get("error_user_title", "Error"),
                 )
 
@@ -342,10 +342,11 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
 
         return header
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def fetch():
     """Fetch templates from meta."""
     """Later improve this code to pass a whatsapp account remove the js funcation so that it is called from whatsapp account doctype """
+    frappe.has_permission("WhatsApp Templates", "write", throw=True)
     whatsapp_accounts = frappe.get_all('WhatsApp Account', filters={'status': 'Active'}, fields=['name', 'token', 'url', 'version', 'business_id'])
 
     for account in whatsapp_accounts:

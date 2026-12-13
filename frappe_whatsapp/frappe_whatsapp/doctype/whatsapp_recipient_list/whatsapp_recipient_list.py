@@ -35,7 +35,7 @@ class WhatsAppRecipientList(Document):
 				if field not in fields and (field in meta_fieldnames or field in default_fields):
 					fields.append(field)
 		# Get records from the doctype
-		records = frappe.get_all(
+		records = frappe.get_list(
 			doctype,
 			filters=filters,
 			fields=fields,

@@ -31,13 +31,14 @@ class WhatsAppAccount(Document):
 		) != self.name:
 			frappe.db.set_single_value("WhatsApp Settings", "default_outgoing_account", self.name)
 
-	@frappe.whitelist()
+	@frappe.whitelist(methods=["POST"])
 	def subscribe_app(self):
 		"""Subscribe this app to webhooks for the WhatsApp Business Account.
 
 		Required after phone number registration to receive incoming messages.
 		Calls POST /{version}/{business_id}/subscribed_apps on the Graph API.
 		"""
+		self.check_permission("write")
 		for field in ("url", "version", "business_id"):
 			if not self.get(field):
 				frappe.throw(_("{0} is required to subscribe the app").format(
@@ -57,11 +58,8 @@ class WhatsAppAccount(Document):
 		try:
 			response = transport.api(self, "POST", endpoint, headers=headers)
 		except Exception as e:
-			error_message = str(e)
-			if frappe.flags.integration_request:
-				err = frappe.flags.integration_request.json().get("error", {})
-				if err:
-					error_message = err.get("message") or err.get("Error") or error_message
+			err = transport.provider_error()
+			error_message = err.get("message") or err.get("Error") or str(e)
 			frappe.throw(_("Failed to subscribe app to webhooks: {0}").format(error_message))
 
 		if not response.get("success"):

@@ -319,11 +319,8 @@ class WhatsAppNotification(Document):
             success = True
 
         except Exception as e:
-            error_message = str(e)
-            if frappe.flags.integration_request:
-                response = frappe.flags.integration_request.json().get('error', {})
-                if response:
-                    error_message = response.get('Error', response.get("message"))
+            response = transport.provider_error()
+            error_message = response.get('Error', response.get("message")) or str(e)
 
             frappe.msgprint(
                 f"Failed to trigger whatsapp message: {error_message}",
@@ -387,9 +384,10 @@ class WhatsAppNotification(Document):
             # print(doc.name)
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def call_trigger_notifications():
     """Trigger notifications."""
+    frappe.has_permission("WhatsApp Notification", "write", throw=True)
     try:
         # Directly call the trigger_notifications function
         trigger_notifications()  
