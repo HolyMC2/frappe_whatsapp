@@ -336,17 +336,23 @@ class WhatsAppNotification(Document):
             }).insert(ignore_permissions=True)
 
 
+    def _invalidate_cache(self):
+        clear_notification_cache()
+        add_after_commit = getattr(getattr(getattr(frappe, "db", None), "after_commit", None), "add", None)
+        if callable(add_after_commit):
+            add_after_commit(clear_notification_cache)
+
     def on_update(self):
         """Create, edit, enable or disable takes effect at once: both cached views are dropped (runs after insert too)."""
-        clear_notification_cache()
+        self._invalidate_cache()
 
     def on_trash(self):
         """On delete remove from schedule."""
-        clear_notification_cache()
+        self._invalidate_cache()
 
     def after_rename(self, old, new, merge=False):
         """A renamed notification is found under its new name at the next tick."""
-        clear_notification_cache()
+        self._invalidate_cache()
 
 
     def format_number(self, number):
@@ -405,6 +411,12 @@ def trigger_notifications(method="daily"):
 
     if method == "daily":
         for name in get_notification_schedule().get("Days") or ():
-            alert = frappe.get_doc("WhatsApp Notification", name)
-            alert.get_documents_for_today()
+            try:
+                alert = frappe.get_doc("WhatsApp Notification", name)
+                alert.get_documents_for_today()
+            except Exception as exc:
+                if isinstance(exc, getattr(frappe, "DoesNotExistError", ())):
+                    clear_notification_cache()
+                else:
+                    frappe.log_error(frappe.get_traceback(), f"WhatsApp Notification daily trigger failed: {name}")
            

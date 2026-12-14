@@ -254,6 +254,24 @@ class NotificationScheduleCache(unittest.TestCase):
         self.assertEqual(self.get_all.call_count, 2)
         self.assertEqual(self.get_doc.call_count, 2)
 
+    def test_missing_notification_clears_cache_and_continues_tick(self):
+        self.get_all.return_value = [
+            frappe._dict(name="N-gone", event_frequency="All", doctype_event=None),
+            frappe._dict(name="N-live", event_frequency="All", doctype_event=None),
+        ]
+        live_doc = Mock()
+        self.get_doc.side_effect = [frappe.DoesNotExistError("N-gone"), live_doc]
+        utils.trigger_whatsapp_notifications_all()
+        live_doc.send_scheduled_message.assert_called_once_with()
+        self.assertNotIn(utils.SCHEDULE_KEY, self.cache.values)
+
+    def test_on_update_registers_after_commit_invalidation(self):
+        after_commit = Mock()
+        with patch.object(frappe.db, "after_commit", after_commit):
+            doc = whatsapp_notification.WhatsAppNotification({"name": "N-all"})
+            doc.on_update()
+        after_commit.add.assert_called_once_with(utils.clear_notification_cache)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -195,7 +195,13 @@ def trigger_whatsapp_notifications_monthly_long():
 def trigger_whatsapp_notifications(event):
     """Run cron: the enabled notifications of this frequency, none read from the database on a site without them."""
     for name in get_notification_schedule().get(event) or ():
-        frappe.get_doc("WhatsApp Notification", name).send_scheduled_message()
+        try:
+            frappe.get_doc("WhatsApp Notification", name).send_scheduled_message()
+        except Exception as exc:
+            if isinstance(exc, getattr(frappe, "DoesNotExistError", ())):
+                clear_notification_cache()
+            else:
+                frappe.log_error(frappe.get_traceback(), f"WhatsApp Notification {event} trigger failed: {name}")
 
 def outgoing_default():
     """The default outgoing account's name: WhatsApp Settings is the authority."""
