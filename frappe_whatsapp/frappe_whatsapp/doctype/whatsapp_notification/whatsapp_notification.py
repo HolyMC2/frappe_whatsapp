@@ -10,7 +10,7 @@ from frappe_whatsapp import transport
 from frappe.desk.form.utils import get_pdf_link
 from frappe.utils import add_to_date, nowdate, datetime
 
-from frappe_whatsapp.utils import get_whatsapp_account
+from frappe_whatsapp.utils import clear_notification_cache, get_notification_schedule, get_whatsapp_account
 
 
 class WhatsAppNotification(Document):
@@ -337,12 +337,16 @@ class WhatsAppNotification(Document):
 
 
     def on_update(self):
-        """Bust the cached notification map so create/edit/enable-disable take effect immediately (get_notifications_map serves from cache)."""
-        frappe.cache().delete_value("whatsapp_notification_map")
+        """Create, edit, enable or disable takes effect at once: both cached views are dropped (runs after insert too)."""
+        clear_notification_cache()
 
     def on_trash(self):
         """On delete remove from schedule."""
-        frappe.cache().delete_value("whatsapp_notification_map")
+        clear_notification_cache()
+
+    def after_rename(self, old, new, merge=False):
+        """A renamed notification is found under its new name at the next tick."""
+        clear_notification_cache()
 
 
     def format_number(self, number):
@@ -400,10 +404,7 @@ def trigger_notifications(method="daily"):
         return
 
     if method == "daily":
-        doc_list = frappe.get_all(
-            "WhatsApp Notification", filters={"doctype_event": ("in", ("Days Before", "Days After")), "disabled": 0}
-        )
-        for d in doc_list:
-            alert = frappe.get_doc("WhatsApp Notification", d.name)
+        for name in get_notification_schedule().get("Days") or ():
+            alert = frappe.get_doc("WhatsApp Notification", name)
             alert.get_documents_for_today()
            

@@ -78,12 +78,48 @@ def _send_whatsapp_notification(notification_name, doctype, docname, commit=Fals
         )
 
 
+NOTIFICATION_MAP_KEY = "whatsapp_notification_map"
+# Enabled notifications by scheduler frequency, plus the «Days Before/After» ones the
+# daily job reads. Every scheduler tick asks it, so a site without such notifications
+# answers from Redis. Saved, deleted and migrated notifications clear it at once; the
+# expiry only bounds a raw database write that skipped the document.
+SCHEDULE_KEY = "whatsapp_notification_schedule"
+SCHEDULE_TTL = 600
+DAYS_EVENTS = ("Days Before", "Days After")
+
+
+def clear_notification_cache(*args, **kwargs):
+    """Forget both cached notification views (document events, schedule)."""
+    frappe.cache().delete_value(NOTIFICATION_MAP_KEY)
+    frappe.cache().delete_value(SCHEDULE_KEY)
+
+
+def get_notification_schedule():
+    """{frequency: [names], "Days": [names]} of enabled notifications, site-cached."""
+    cached = frappe.cache().get_value(SCHEDULE_KEY)
+    if cached is not None:
+        return cached
+    schedule = {}
+    for row in frappe.get_all(
+        "WhatsApp Notification",
+        fields=("name", "event_frequency", "doctype_event"),
+        filters={"disabled": 0},
+        order_by="modified desc",
+    ):
+        if row.event_frequency:
+            schedule.setdefault(row.event_frequency, []).append(row.name)
+        if row.doctype_event in DAYS_EVENTS:
+            schedule.setdefault("Days", []).append(row.name)
+    frappe.cache().set_value(SCHEDULE_KEY, schedule, expires_in_sec=SCHEDULE_TTL)
+    return schedule
+
+
 def get_notifications_map():
     """Get mapping (site-cached; busted on WhatsApp Notification save)."""
     if frappe.flags.in_patch and not frappe.db.table_exists("WhatsApp Notification"):
         return {}
 
-    cached = frappe.cache().get_value("whatsapp_notification_map")
+    cached = frappe.cache().get_value(NOTIFICATION_MAP_KEY)
     if cached is not None:
         return cached
 
@@ -101,7 +137,7 @@ def get_notifications_map():
                 notification.doctype_event, []
             ).append(notification.name)
 
-    frappe.cache().set_value("whatsapp_notification_map", notification_map)
+    frappe.cache().set_value(NOTIFICATION_MAP_KEY, notification_map)
 
     return notification_map
 
@@ -157,20 +193,9 @@ def trigger_whatsapp_notifications_monthly_long():
 
 
 def trigger_whatsapp_notifications(event):
-    """Run cron."""
-    wa_notify_list = frappe.get_list(
-        "WhatsApp Notification",
-        filters={
-            "event_frequency": event,
-            "disabled": 0,
-        }
-    )
-
-    for wa in wa_notify_list:
-        frappe.get_doc(
-            "WhatsApp Notification",
-            wa.name,
-        ).send_scheduled_message()
+    """Run cron: the enabled notifications of this frequency, none read from the database on a site without them."""
+    for name in get_notification_schedule().get(event) or ():
+        frappe.get_doc("WhatsApp Notification", name).send_scheduled_message()
 
 def outgoing_default():
     """The default outgoing account's name: WhatsApp Settings is the authority."""

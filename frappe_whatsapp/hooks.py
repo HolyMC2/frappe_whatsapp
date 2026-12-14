@@ -69,7 +69,14 @@ app_include_js = "/assets/frappe_whatsapp/js/frappe_whatsapp.js"
 
 # Templates synced from Meta before an app shipped its variable mapping get it
 # once the code arrives (template_vars.seed_default_mappings; never overwrites).
-after_migrate = ["frappe_whatsapp.template_vars.after_migrate"]
+after_migrate = [
+    "frappe_whatsapp.template_vars.after_migrate",
+    # A migrate can change notifications under the cache, and a site that already had
+    # the receipt table gets the sweep's index here (on_doctype_update runs only when the
+    # DocType itself is synced).
+    "frappe_whatsapp.utils.clear_notification_cache",
+    "frappe_whatsapp.frappe_whatsapp.doctype.meta_webhook_receipt.meta_webhook_receipt.on_doctype_update",
+]
 
 # whatsapp_document_send_guard: business apps that own document sends register
 # callables(reference_doctype, reference_name, template, attach, whatsapp_account)

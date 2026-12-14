@@ -27,6 +27,15 @@ STATUS_QUEUE = "default"
 INBOUND_KEY = "meta_inbound_pending::{}"
 INBOUND_TTL = 300
 INBOUND_FRESH = 120
+# The sweep's idle hint: after a sweep found nothing due, the next sweeps skip the table
+# until the earliest retry or lease comes due, and never longer than SWEEP_IDLE_MAX
+# seconds. A hint holds only while WAKE_KEY still carries the token it was written
+# under; every committed receipt and every scheduled retry writes a new token. A lost,
+# flushed or unreadable Redis value means the table is read, so the worst a stale hint
+# costs is SWEEP_IDLE_MAX seconds of delay on a receipt whose own job also failed.
+IDLE_KEY = "meta_receipt_sweep_idle"
+WAKE_KEY = "meta_receipt_sweep_wake"
+SWEEP_IDLE_MAX = 600
 
 
 class ReceiptError(RuntimeError):
@@ -95,6 +104,7 @@ def record_events(events: list[dict]) -> list[str]:
     if names:
         # No exception can turn an already committed HTTP receipt into lost work.
         def after_commit():
+            wake_sweep()
             _mark_inbound(senders)
             enqueue_receipts(tuple(dict.fromkeys(names)), kinds)
 
@@ -264,6 +274,7 @@ def run_receipt(receipt_name):
                     seconds=min(3600, 15 * 2 ** attempts)) if attempts < MAX_ATTEMPTS else None},
                 update_modified=False)
             frappe.db.commit()
+            wake_sweep()  # the retry may come due before the idle hint ends
         else:
             frappe.db.rollback()
     finally:
@@ -273,14 +284,65 @@ def run_receipt(receipt_name):
         _unmark_inbound(claimed)
 
 
+def wake_sweep():
+    """New receipt work was committed: the next sweep reads the table."""
+    try:
+        frappe.cache.set_value(WAKE_KEY, frappe.generate_hash(length=12))
+    except Exception:
+        # Without the token the sweep sees a mismatched hint and reads the table.
+        frappe.logger("frappe_whatsapp").warning("meta_receipt_sweep_wake_failed")
+
+
+def _wake_token():
+    try:
+        return frappe.cache.get_value(WAKE_KEY)
+    except Exception:
+        return None
+
+
+def _idle(now, wake):
+    """True while a hint written under the current wake token has not run out."""
+    try:
+        hint = frappe.cache.get_value(IDLE_KEY)
+        if not isinstance(hint, dict) or hint.get("wake") != wake:
+            return False
+        return now < get_datetime(hint["until"])
+    except Exception:
+        return False
+
+
+def _rest(now, wake):
+    """Nothing is due now: write the hint up to the earliest retry or lease, at most SWEEP_IDLE_MAX away."""
+    # `wake` is the token read before the sweep's query, so a receipt committed after
+    # that read leaves a hint that no longer matches.
+    try:
+        until = now + timedelta(seconds=SWEEP_IDLE_MAX)
+        due = frappe.db.sql(f"""SELECT MIN(CASE WHEN state = 'Processing' THEN lease_until
+            ELSE next_attempt_at END) FROM `tab{DOCTYPE}`
+            WHERE (attempts < %s OR state = 'Processing') AND state IN ('Pending','Failed','Processing')""",
+            (MAX_ATTEMPTS,))
+        if due and due[0][0]:
+            until = min(until, get_datetime(due[0][0]))
+        if until > now:
+            frappe.cache.set_value(IDLE_KEY, {"until": until.isoformat(), "wake": wake},
+                expires_in_sec=max(1, int((until - now).total_seconds())))
+    except Exception:
+        # No hint written: the next sweep reads the table.
+        frappe.logger("frappe_whatsapp").warning("meta_receipt_sweep_rest_failed")
+
+
 def sweep():
     """Bounded recovery of committed receipts and abandoned safe-ingest claims."""
-    if not ready():
-        return
     now = now_datetime()
+    wake = _wake_token()
+    if _idle(now, wake) or not ready():
+        return
     rows = frappe.db.sql(f"""SELECT name, event_type FROM `tab{DOCTYPE}`
         WHERE (attempts < %s OR state = 'Processing') AND state IN ('Pending','Failed','Processing')
         AND (next_attempt_at IS NULL OR next_attempt_at <= %s)
         AND (state != 'Processing' OR lease_until IS NULL OR lease_until <= %s)
         ORDER BY creation LIMIT 200""", (MAX_ATTEMPTS, now, now), as_dict=True)
+    if not rows:
+        _rest(now, wake)
+        return
     enqueue_receipts([row.name for row in rows], {row.name: row.event_type for row in rows})
