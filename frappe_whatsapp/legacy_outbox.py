@@ -151,6 +151,8 @@ def _route(method, url, *, data, json_body, params):
             if body_keys & {"batch", "method", "relative_url"}:
                 raise LegacySendBlocked()
             candidate = candidate or bool(body_keys & {"to", "recipient"})
+            if _is_call(method, url, probe):
+                return None
         if not candidate:
             return None
         match = re.fullmatch(r"/(v[0-9]{1,3}\.[0-9]{1,2})/([0-9]{1,40})/messages", parsed.path)
@@ -166,6 +168,13 @@ def _route(method, url, *, data, json_body, params):
         raise
     except Exception:
         raise LegacySendBlocked() from None
+
+
+def _is_call(method, url, body):
+    """A voice call (frappe_whatsapp.calling): names a recipient and sends no message."""
+    return (method.upper() == "POST"
+            and re.fullmatch(r"https://graph\.facebook\.com/v[0-9]{1,3}\.[0-9]{1,2}/[0-9]{1,40}/calls", url) is not None
+            and set(body) == {"messaging_product", "action", "to", "session"} and body["action"] == "connect")
 
 
 def _account(account, account_id, version):

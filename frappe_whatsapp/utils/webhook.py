@@ -61,12 +61,17 @@ def receipt_events(scoped):
 		return
 	if "message_echoes" in value:
 		raise ReceiptError("echo_field_mismatch")
+	from frappe_whatsapp import call_events
 	phone = (value.get("metadata") or {}).get("phone_number_id")
 	base = {"provider": "WhatsApp", "account_id": phone or scoped.business_id,
 	        "app_id": scoped.app_id}
 	def event(kind, identity, change):
 		return {**base, "event_type": kind, "event_id": identity, "payload": {
 			"business_id": scoped.business_id, "change": change}}
+	if field == call_events.FIELD:
+		for identity, atom in call_events.atoms(value):
+			yield event(call_events.EVENT_TYPE, identity, {"field": field, "value": atom})
+		return
 	if field == "messages":
 		for message in value.get("messages", []):
 			if not isinstance(message.get("id"), str) or not message["id"]:
@@ -107,6 +112,10 @@ def consume_receipt(receipt):
 		return consume_echo(receipt, scopes[0])
 	if payload["change"]["field"] in {"history", "smb_app_state_sync"}:
 		return {"state": "Ignored", "reason_code": "coexistence_sync_unsupported"}
+	from frappe_whatsapp import call_events
+
+	if payload["change"]["field"] == call_events.FIELD:
+		return call_events.consume(scopes[0])
 	if payload["change"]["field"] not in {"messages", "message_template_status_update"}:
 		return {"state": "Ignored", "reason_code": "unsupported_event"}
 	activity = None
@@ -172,6 +181,7 @@ def process_change(scoped):
 	value = scoped.change["value"]
 	messages = value.get("messages", [])
 	whatsapp_account = frappe.get_doc("WhatsApp Account", scoped.accounts[0])
+	from frappe_whatsapp.call_events import permission_reply
 	from frappe_whatsapp.channel import remember_display_number
 
 	remember_display_number(whatsapp_account, value.get("metadata"))
@@ -184,6 +194,8 @@ def process_change(scoped):
 
 	if messages:
 		for message in messages:
+			if permission_reply(message, account=whatsapp_account.name, phone_id=whatsapp_account.phone_id):
+				continue
 			sender_profile_name = profiles.get(message.get('from'))
 			message_type = message['type']
 			is_reply, reply_to_message_id = _reply_context(message)

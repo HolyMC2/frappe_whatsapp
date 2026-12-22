@@ -2,6 +2,13 @@
 
 Newest entry first. An entry says what changed and why, the lane, and any migration or rollback step.
 
+## Voice calls on a WhatsApp number (lane llamadas-whatsapp, with crm; not deployed)
+
+- **Why:** Meta delivers a customer's WhatsApp call through the `calls` webhook field, which this app ignored, and nothing here could place, answer or end one.
+- **Change:** `call_events` splits a `calls` delivery into one receipt per event (type `call`, ahead of waiting messages in `short`) and hands it to the apps listed in the `whatsapp_call_event` hook, in the site's words and time; a customer's answer to a permission request goes to `whatsapp_call_permission` and is not stored as a message. `calling` is the client of the Calling API: place, answer (`pre_accept`, then `accept`), reject, hang up, read the permission, read and write the number's calling settings, and add `calls` to the app's webhook subscription without touching its address or other fields. Meta's refusals become reason codes. The send guard lets out exactly one more body with a recipient, `connect` on the number's own `/calls`; the outbox accepts `call_permission_request`. Demo accounts answer like Meta.
+- **Tests:** bench-free `tests/test_calls.py`.
+- **Settings and own shops:** nothing to switch on here; the switch lives in crm. Without a handler the events stay Ignored, as before. Two read-only fields on WhatsApp Account that crm writes: `calls_enabled` and `calls_hours_hash`. Rollback: turn calls off in crm, then revert.
+
 ## Idle-site fast exits for the per-minute receipt sweep and scheduled WhatsApp notifications (lane perf-marketing-wa-ai-cache-crons; not deployed)
 
 - **Why:** on idle tenants, `webhook_receipts.sweep` (`* * * * *`) queried `tabMeta Webhook Receipt` every minute with no index on `(state, next_attempt_at)` (scanning every processed receipt kept on the site), and `utils.trigger_whatsapp_notifications_*` (`all`, `hourly`, `daily`, ...) plus `whatsapp_notification.trigger_notifications` queried `tabWhatsApp Notification` on every scheduler tick even when no notifications were configured.

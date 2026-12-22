@@ -22,6 +22,8 @@ MAX_PAYLOAD = 128 * 1024
 # and a message never queues behind them.
 MESSAGE_QUEUE = "short"
 STATUS_QUEUE = "default"
+# A ringing call lasts under a minute: its events go ahead of every waiting message.
+CALL_EVENT = "call"
 # Messages Meta delivered that no worker has consumed yet, per sender: a domain app
 # asks before it says «still missing…» to someone whose next message is on its way.
 INBOUND_KEY = "meta_inbound_pending::{}"
@@ -171,7 +173,8 @@ def enqueue_receipts(names, kinds=None):
         try:
             frappe.enqueue("frappe_whatsapp.webhook_receipts.run_receipt", receipt_name=name,
                            queue=queue_for(kinds.get(name)), job_id="meta-receipt:" + name,
-                           deduplicate=True, timeout=LEASE_SECONDS)
+                           deduplicate=True, timeout=LEASE_SECONDS,
+                           at_front=kinds.get(name) == CALL_EVENT)
         except Exception:
             frappe.logger("frappe_whatsapp").warning("meta_receipt_enqueue_deferred")
             # Sweeper is authoritative recovery; never log payloads/provider errors.

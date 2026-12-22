@@ -138,7 +138,7 @@ def _retailer_id(value):
 def _interactive(value):
     _keys(value, {"type", "header", "body", "footer", "action"}, {"type", "action"})
     kind = value["type"]
-    _require(kind in {"button", "list", "flow", "catalog_message", "product", "product_list"})
+    _require(kind in {"button", "list", "flow", "catalog_message", "product", "product_list", "call_permission_request"})
     _require(kind == "product" or "body" in value)
     if kind in {"catalog_message", "product"}:
         _require("header" not in value)
@@ -186,6 +186,9 @@ def _interactive(value):
                 if "description" in row:
                     _string(row["description"], 72, empty=True)
         _require(total <= 10)
+    elif kind == "call_permission_request":
+        _keys(value, {"type", "body", "action"}, {"type", "body", "action"})
+        _require(action == {"name": "call_permission_request"})
     elif kind == "flow":
         _keys(action, {"name", "parameters"}, {"name", "parameters"})
         _require(action["name"] == "flow")

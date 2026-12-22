@@ -76,6 +76,20 @@ def _demo_payload(method: str, url: str, data: Any = None) -> dict:
 			"messages": [{"id": f"{DEMO_ID_PREFIX}{uuid.uuid4().hex[:16]}"}],
 		}
 
+	if path.endswith("/calls"):
+		return {"messaging_product": "whatsapp", "success": True, "calls": [{"id": f"wacid.{_demo_id('call')}"}]}
+
+	if path.endswith("/call_permissions"):
+		can = [{"action_name": name, "can_perform_action": True} for name in ("start_call", "send_call_permission_request")]
+		return {"permission": {"status": "permanent"}, "actions": can}
+
+	if path.endswith("/settings"):
+		return {"success": True} if method == "POST" else {"calling": {"status": "ENABLED"}}
+
+	if path.endswith("/subscriptions"):
+		return {"success": True, "data": [{"object": "whatsapp_business_account", "callback_url": "https://example.invalid",
+			"fields": [{"name": "messages"}, {"name": "calls"}]}]}
+
 	if path.endswith("/media") or path.endswith("/uploads"):
 		return {"id": _demo_id("media"), "h": _demo_id("handle")}
 

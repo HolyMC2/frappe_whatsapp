@@ -23,7 +23,9 @@
   "business_id",
   "is_default_incoming",
   "is_default_outgoing",
-  "allow_auto_read_receipt"
+  "allow_auto_read_receipt",
+  "calls_enabled",
+  "calls_hours_hash"
  ],
  "fields": [
   {
@@ -126,12 +128,26 @@
    "fieldname": "allow_auto_read_receipt",
    "fieldtype": "Check",
    "label": "Allow auto read receipt"
+  },
+  {
+   "default": "0",
+   "fieldname": "calls_enabled",
+   "fieldtype": "Check",
+   "label": "Voice Calls",
+   "read_only": 1
+  },
+  {
+   "fieldname": "calls_hours_hash",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Call Hours Sent to Meta",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-19 12:00:00.000000",
+ "modified": "2026-12-22 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Frappe Whatsapp",
  "name": "WhatsApp Account",

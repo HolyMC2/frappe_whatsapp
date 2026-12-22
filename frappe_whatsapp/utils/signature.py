@@ -129,9 +129,9 @@ def scope_payload(data: dict, accounts: list, app_id: str) -> list[ScopedChange]
                 selected = [a for a in candidates if a.get("phone_id") == phone]
                 if len(selected) != 1:
                     _deny()
-            elif change["field"] in {"messages", "smb_message_echoes", "history", "smb_app_state_sync"} or "messages" in value or "statuses" in value:
+            elif change["field"] in {"messages", "calls", "smb_message_echoes", "history", "smb_app_state_sync"} or "messages" in value or "statuses" in value:
                 _deny()
-            for key in ("messages", "statuses", "contacts"):
+            for key in ("messages", "statuses", "contacts", "calls"):
                 if key in value and (not isinstance(value[key], list)
                                      or any(not isinstance(v, dict) for v in value[key])):
                     _deny()
