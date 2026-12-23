@@ -25,20 +25,24 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - frappe-branch: version-16
+          # The release production runs (muelle build/source-lock.json), never the branch's moving
+          # tip: an upstream change must arrive with a version bump, not on somebody's push.
+          - frappe-branch: v16.60.2
             python-version: "3.14"
             node-version: 24
 
-    name: Frappe ${{ matrix.frappe-branch }} (Python ${{ matrix.python-version }})
+    name: Frappe version-16 (Python ${{ matrix.python-version }})
 
     services:
       mariadb:
-        image: mariadb:10.6
+        # Production's version: from 11.6 a stale snapshot is refused (innodb_snapshot_isolation),
+        # which is what the concurrent-delivery tests prove.
+        image: mariadb:11.8
         env:
           MYSQL_ROOT_PASSWORD: root
         ports:
           - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+        options: --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-timeout=2s --health-retries=3
 
       redis-cache:
         image: redis:alpine

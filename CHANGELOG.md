@@ -2,6 +2,11 @@
 
 Newest entry first. An entry says what changed and why, the lane, and any migration or rollback step.
 
+## The bench CI runs what production runs (lane ci-whatsapp-produccion; no app change)
+
+- **Why:** every push to master since 2026-12-13 left `CI` red. It ran MariaDB 10.6, where a stale snapshot is not refused, so the concurrent-delivery test could not see the race it proves; and it installed the moving tip of Frappe's `version-16`, where an upstream change broke another test.
+- **Change:** `ci.yml` uses `mariadb:11.8` and Frappe `v16.60.2`, as production and the other apps' CI do. Move the Frappe tag with muelle's `build/source-lock.json`.
+
 ## Voice calls on a WhatsApp number (lane llamadas-whatsapp, with crm; not deployed)
 
 - **Why:** Meta delivers a customer's WhatsApp call through the `calls` webhook field, which this app ignored, and nothing here could place, answer or end one.
