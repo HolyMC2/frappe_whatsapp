@@ -9,6 +9,16 @@ Newest entry first. An entry says what changed and why, the lane, and any migrat
 - **What changes in v24 and later for what we call:** the delivery notice drops its `conversation` object outside free entry windows. Nothing reads the id it left on the message.
 - **Migration:** the patch. **Rollback:** write the old version back on the account, while Meta still answers it.
 
+## A customer who hides their phone number is received, answered and called (lane whatsapp-sin-telefono, with crm and doco_marketing; not deployed)
+
+- **Why:** a WhatsApp customer with a username can write without their number; Meta then sends only the id they have for this business (BSUID, `US.1349…`). The receiver demanded digits, so the receipt ended `Failed` and nobody saw the message. Every echo from the WhatsApp Business app failed too since Meta added `contacts` to it, and a shared contact card or a change of number was never stored. Meta's page: https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids
+- **Two names, two fields:** the id goes in the new `WhatsApp Message.wa_user_id`, never in `from`, `to` or a profile's number. The new doctype WhatsApp User ID keeps which number belongs to each id, per WhatsApp Business Account, as signed notices say it: messages, delivery statuses, echoes and calls.
+- **One customer:** a message with only the id takes the number Meta gave before. When the number comes later, their earlier rows take it and the apps hear the hook `whatsapp_number_known`. Only WhatsApp's own share button (`origin: contact_request`) says a number is the sender's; any other card can be somebody else's.
+- **Sending:** a request names a number in `to` and an id in `recipient`, never both; the outbox, the synchronous path, calls, call permission, read marks and the 24 h window accept either. `request_contact_info` is a valid interactive message.
+- **A notice without user ids** makes the same row as before.
+- **Tests:** bench-free `tests/test_user_ids.py` over Meta's own examples (`frappe_whatsapp/frappe_whatsapp/tests/fixtures/username_webhooks.json`); end to end in crm `test_whatsapp_hidden_number`.
+- **Migration:** a doctype, a column with its index, and the patch `remember_user_ids`, which reads the kept receipts so a known customer who hides their number tomorrow stays in their chat. **Settings and own shops:** nothing to switch on. After the deploy, `bench --site <site> execute frappe_whatsapp.webhook_receipts.retry_hidden_senders --kwargs "{'days': 7}"` brings back the messages already refused: they enter the inbox as new, and nothing older than 24 h is answered by the bot. **Rollback:** revert; the column and the doctype can stay.
+
 ## The bench CI runs what production runs (lane ci-whatsapp-produccion; no app change)
 
 - **Why:** every push to master since 2026-12-13 left `CI` red. It ran MariaDB 10.6, where a stale snapshot is not refused, so the concurrent-delivery test could not see the race it proves; and it installed the moving tip of Frappe's `version-16`, where an upstream change broke another test.

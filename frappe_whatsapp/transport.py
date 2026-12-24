@@ -72,7 +72,8 @@ def _demo_payload(method: str, url: str, data: Any = None) -> dict:
 			return {"success": True}
 		return {
 			"messaging_product": "whatsapp",
-			"contacts": [{"input": body.get("to", ""), "wa_id": body.get("to", "")}],
+			"contacts": [{"input": body["recipient"], "user_id": body["recipient"]} if body.get("recipient")
+				else {"input": body.get("to", ""), "wa_id": body.get("to", "")}],
 			"messages": [{"id": f"{DEMO_ID_PREFIX}{uuid.uuid4().hex[:16]}"}],
 		}
 
@@ -258,6 +259,7 @@ def raw(account: Any, method: str, url: str, **kwargs):
 
 def _message_api(url, headers, frozen):
 	"""Message-only bounded HTTP; preserve the legacy parsed-dict interface."""
+	from frappe_whatsapp.identity import recipient_of
 	from frappe_whatsapp.legacy_outbox import LegacyMessageError, SafeIntegrationResponse, message_result
 	frappe.flags.integration_request = SafeIntegrationResponse()
 	response = None
@@ -265,7 +267,7 @@ def _message_api(url, headers, frozen):
 		deadline = time.monotonic() + 30
 		response = requests.request("POST", url, headers=headers, data=frozen,
 			timeout=(5, 20), allow_redirects=False, stream=True)
-		return message_result(response, json.loads(frozen)["to"], deadline)
+		return message_result(response, recipient_of(json.loads(frozen)), deadline)
 	except LegacyMessageError as error:
 		frappe.flags.integration_request = SafeIntegrationResponse(error.reason_code)
 		raise

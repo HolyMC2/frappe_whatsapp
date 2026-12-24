@@ -8,7 +8,7 @@ import frappe
 from frappe import _, throw
 from frappe.model.document import Document
 
-from frappe_whatsapp import template_vars, transport
+from frappe_whatsapp import identity, template_vars, transport
 from frappe_whatsapp.template_transport import document_source, quick_reply_payloads
 from frappe_whatsapp.utils import get_whatsapp_account, format_number
 
@@ -73,6 +73,8 @@ class WhatsAppMessage(Document):
 
     def create_whatsapp_profile(self):
         number = format_number(self.get("from") or self.to)
+        if not number:
+            return  # a profile is its number; this customer hides theirs
         if not frappe.db.exists("WhatsApp Profiles", {"number": number}):
             frappe.get_doc({
                 "doctype": "WhatsApp Profiles",
@@ -81,8 +83,25 @@ class WhatsAppMessage(Document):
                 "whatsapp_account": self.whatsapp_account
             }).insert(ignore_permissions=True)
 
+    def name_recipient(self):
+        """A producer that answers a customer known only by their user id passes it as the recipient: it is kept in its own field, and `to` takes their number when Meta has given it."""
+        if self.type != "Outgoing" or not identity.is_user_id(self.to):
+            return
+        self.wa_user_id = self.to
+        self.to = identity.phone_of(self._business_id(), self.wa_user_id)
+
+    def _business_id(self):
+        return frappe.db.get_value("WhatsApp Account", self.whatsapp_account, "business_id")
+
+    def _recipient(self):
+        return format_number(self.to) or self.get("wa_user_id")
+
     def set_whatsapp_account(self):
         """Set whatsapp account to default if missing"""
+        if not self.whatsapp_account and self.type == "Outgoing" and identity.is_user_id(self.to):
+            # Another business's number cannot write to this id: answer from the one they wrote to.
+            self.whatsapp_account = frappe.db.get_value(
+                "WhatsApp Message", {"wa_user_id": self.to, "type": "Incoming"}, "whatsapp_account", order_by="creation desc")
         if not self.whatsapp_account:
             account_type = 'outgoing' if self.type == 'Outgoing' else 'incoming'
             default_whatsapp_account = get_whatsapp_account(account_type=account_type)
@@ -97,6 +116,7 @@ class WhatsAppMessage(Document):
         from frappe_whatsapp.coexistence import reject_external_mutation
         reject_external_mutation(self)
         self.set_whatsapp_account()
+        self.name_recipient()
         # Route to template path when a template is selected,
         # since message_type is read_only and cannot be set from the UI.
         if self.template:
@@ -157,7 +177,7 @@ class WhatsAppMessage(Document):
 
             data = {
                 "messaging_product": "whatsapp",
-                "to": format_number(self.to),
+                **identity.address(self._recipient()),
                 "type": self.content_type,
             }
             if self.is_reply and self.reply_to_message_id:
@@ -299,7 +319,7 @@ class WhatsAppMessage(Document):
         template = frappe.get_doc("WhatsApp Templates", self.template)
         data = {
             "messaging_product": "whatsapp",
-            "to": format_number(self.to),
+            **identity.address(self._recipient()),
             "type": "template",
             "template": {
                 "name": template.actual_name or template.template_name,
@@ -736,7 +756,7 @@ class WhatsAppMessage(Document):
                     governed = False
                 else:
                     account = frappe.get_doc("WhatsApp Account", self.whatsapp_account)
-                    governed = bool(governing_conversation(account, format_number(self.to)))
+                    governed = bool(governing_conversation(account, self._recipient()))
         if not governed:
             frappe.throw(
                 _("La conversación de este cliente ya no está conectada a esta cuenta. No se envió nada; vuelve a abrir Enviar para elegir otra opción."),
@@ -751,11 +771,13 @@ class WhatsAppMessage(Document):
             from crm.api.outbox_bridge import governing_conversation, queue_transcript
         except ImportError:
             return False
-        if not governing_conversation(account, data.get("to")):
+        peer = identity.recipient_of(data)
+        if not governing_conversation(account, peer):
             return False
         self.status, self.message_id, self.failure_reason = "Queued", None, None
         # Delivery receipts match the row by the exact recipient Meta answers for.
-        self.to = data.get("to")
+        if not identity.is_user_id(peer):
+            self.to = peer
         self.flags.native_deferred = True
         if self.is_new():
             point = "native_transcript_" + frappe.generate_hash(length=12)

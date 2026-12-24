@@ -11,6 +11,7 @@ from types import MappingProxyType
 import frappe
 from frappe.utils import convert_utc_to_system_timezone, now_datetime
 
+from frappe_whatsapp import identity
 from frappe_whatsapp.webhook_receipts import ReceiptError, canonical, digest
 
 MAX_ECHOES = 1000
@@ -52,10 +53,17 @@ def _timestamp(value):
     return seconds
 
 
+def echo_peer(echo):
+    """Whom the shop's phone wrote to: their number, or their user id when they hide it."""
+    if not echo.get("to") and identity.is_user_id(echo.get("to_user_id")):
+        return echo["to_user_id"]
+    return _number(echo.get("to"))
+
+
 def validate_echo(echo, metadata):
     if not isinstance(echo, dict):
         raise ReceiptError("echo_invalid_message")
-    business, peer = _number(echo.get("from")), _number(echo.get("to"))
+    business, peer = _number(echo.get("from")), echo_peer(echo)
     if business != _business_number(metadata) or business == peer:
         raise ReceiptError("echo_account_mismatch")
     _string(echo.get("id"), "echo_invalid_message_id")
@@ -78,7 +86,7 @@ def validate_echo(echo, metadata):
 
 
 def echo_identity(echo):
-    return digest([echo["to"], echo["id"]])
+    return digest([echo_peer(echo), echo["id"]])
 
 
 def echo_events(scoped):
@@ -94,11 +102,12 @@ def echo_events(scoped):
     echoes = value.get("message_echoes")
     if not isinstance(echoes, list) or not echoes or len(echoes) > MAX_ECHOES:
         raise ReceiptError("echo_invalid_batch")
-    if any(key in value for key in ("messages", "statuses", "contacts", "history", "state_sync")):
+    if any(key in value for key in ("messages", "statuses", "history", "state_sync")):
         raise ReceiptError("echo_ambiguous_batch")
     validated = [validate_echo(echo, metadata) for echo in echoes]
     for echo in validated:
-        atom = {key: copy.deepcopy(item) for key, item in value.items() if key != "message_echoes"}
+        # `contacts` lists everyone in the batch; the echo already names its own customer.
+        atom = {key: copy.deepcopy(item) for key, item in value.items() if key not in {"message_echoes", "contacts"}}
         atom["message_echoes"] = [copy.deepcopy(echo)]
         yield {
             "provider": "WhatsApp", "account_id": metadata["phone_number_id"], "app_id": scoped.app_id,
@@ -116,7 +125,7 @@ _EXTERNAL_FIELDS = ("external_receipt", "external_media", "external_sent_at")
 _PROJECTION_FIELDS = frozenset({
     "doctype", "name", "owner", "creation", "modified", "modified_by", "docstatus", "idx", "__islocal",
     "type", "message_type", "status", "from", "to", "message_id", "message", "content_type",
-    "whatsapp_account", *_EXTERNAL_FIELDS,
+    "whatsapp_account", "wa_user_id", *_EXTERNAL_FIELDS,
 })
 
 
@@ -167,7 +176,17 @@ def _assert_worker_receipt(receipt):
 
 
 def projection_name(receipt, echo):
-    return "wa-external-" + digest([receipt.app_id, receipt.account_id, echo["to"], echo["id"]])
+    return "wa-external-" + digest([receipt.app_id, receipt.account_id, echo_peer(echo), echo["id"]])
+
+
+def _customer_fields(account, echo):
+    """`to` and `wa_user_id` of the row; a payload without a user id leaves the row as it always was."""
+    user_id = echo.get("to_user_id")
+    if not identity.is_user_id(user_id) or not identity.ready():
+        if not echo.get("to"):
+            raise ReceiptError("customer_id_schema_unavailable")
+        return {"to": echo["to"]}
+    return {"to": echo.get("to") or identity.phone_of(account.business_id, user_id), "wa_user_id": user_id}
 
 
 def _projection_values(receipt, account, echo):
@@ -183,7 +202,7 @@ def _projection_values(receipt, account, echo):
         "owner": frappe.session.user, "creation": now, "modified": now,
         "modified_by": frappe.session.user, "docstatus": 0, "idx": 0,
         "type": "Outgoing", "message_type": "Manual", "status": "sent",
-        "from": echo["from"], "to": echo["to"], "message_id": echo["id"],
+        "from": echo["from"], **_customer_fields(account, echo), "message_id": echo["id"],
         "message": frappe.utils.escape_html(body).replace("\n", "<br>"),
         "content_type": kind, "whatsapp_account": account.name,
         "external_receipt": receipt.name, "external_sent_at": sent_at,
@@ -194,12 +213,15 @@ def _projection_values(receipt, account, echo):
 
 def _matching_projection(name, account, echo, receipt):
     row = frappe.db.get_value("WhatsApp Message", name,
-        ["name", "type", "whatsapp_account", "from", "to", "message_id", "external_receipt"],
+        ["name", "type", "whatsapp_account", "from", "message_id", "external_receipt",
+         *(customer := _customer_fields(account, echo))],
         as_dict=True, for_update=True)
     if not row:
         return None
-    expected = {"type": "Outgoing", "whatsapp_account": account.name, "from": echo["from"],
-                "to": echo["to"], "message_id": echo["id"], "external_receipt": receipt.name}
+    # The number may have been filled in since: the user id is what names them then.
+    peer = {"wa_user_id": customer["wa_user_id"]} if "wa_user_id" in customer else {"to": echo["to"]}
+    expected = {"type": "Outgoing", "whatsapp_account": account.name, "from": echo["from"], **peer,
+                "message_id": echo["id"], "external_receipt": receipt.name}
     if any(row.get(key) != value for key, value in expected.items()):
         raise ReceiptError("external_projection_collision")
     return row.name
@@ -229,12 +251,16 @@ def _insert_projection(receipt, account, echo):
 
 def _local_echo(account, echo):
     """No app-id heuristic, phone suffix match, Contact or profile lookup."""
-    rows = frappe.db.sql("""
+    # Our own send carries whichever name it was addressed to; the echo may give both.
+    names = {"to": echo.get("to"), "wa_user_id": echo.get("to_user_id")}
+    names = {field: name for field, name in names.items() if name and (field == "to" or identity.is_user_id(name) and identity.ready())}
+    peer = " OR ".join(f"`{field}`=%s" for field in names)
+    rows = frappe.db.sql(f"""
         SELECT name FROM `tabWhatsApp Message`
-        WHERE type='Outgoing' AND whatsapp_account=%s AND `to`=%s AND message_id=%s
+        WHERE type='Outgoing' AND whatsapp_account=%s AND ({peer}) AND message_id=%s
           AND COALESCE(external_receipt, '')=''
         ORDER BY name LIMIT 2 FOR UPDATE
-    """, (account.name, echo["to"], echo["id"]), as_dict=True)
+    """, (account.name, *names.values(), echo["id"]), as_dict=True)
     return (rows[0].name if len(rows) == 1 else None), len(rows) > 1
 
 
@@ -278,8 +304,11 @@ def consume_echo(receipt, scoped):
             or (account.get("mode") or "Live") != "Live"):
         raise ReceiptError("echo_account_mismatch")
     echo = atom["payload"]["change"]["value"]["message_echoes"][0]
+    peer, seen = echo_peer(echo), None
+    if identity.is_user_id(echo.get("to_user_id")) and identity.ready():
+        seen = identity.learn(account.business_id, echo["to_user_id"], phone=echo.get("to") or "")
     service = _conversation_service()
-    fence = (service.conversation_fence(service.conversation_key("WhatsApp", receipt.account_id, echo["to"]))
+    fence = (service.conversation_fence(service.conversation_key("WhatsApp", receipt.account_id, peer))
              if service else nullcontext())
     # Match P5's order: conversation fence before message-row locks. The core
     # provider-action helper's nested acquisition is connection-reentrant.
@@ -288,7 +317,9 @@ def consume_echo(receipt, scoped):
         projected = None
         if not local and echo["type"] in SUPPORTED_TYPES:
             projected = _insert_projection(receipt, account, echo)
-        applied = _conversation_control(receipt, echo["to"], bool(local))
+        applied = _conversation_control(receipt, peer, bool(local))
+    if seen and seen.number_is_new:
+        identity.number_known(account.business_id, echo["to_user_id"], seen.phone)
     if not applied:
         reason = "conversation_control_unavailable"
     elif ambiguous:

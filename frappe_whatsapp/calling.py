@@ -7,7 +7,7 @@ import re
 
 import frappe
 
-from frappe_whatsapp import transport
+from frappe_whatsapp import identity, transport
 
 GRAPH = "https://graph.facebook.com"
 TIMEOUT = (5, 15)
@@ -35,8 +35,8 @@ class CallingError(frappe.ValidationError):
 
 
 def place(account, peer: str, sdp: str) -> str:
-    """Call `peer` with the browser's SDP offer; returns Meta's call id. The answer arrives by webhook."""
-    reply = _call(account, {"action": "connect", "to": _peer(peer), "session": _session("offer", sdp)})
+    """Call `peer` (a number or a user id) with the browser's SDP offer; returns Meta's call id. The answer arrives by webhook."""
+    reply = _call(account, {"action": "connect", **identity.address(_peer(peer)), "session": _session("offer", sdp)})
     calls = reply.get("calls")
     call_id = calls[0].get("id") if isinstance(calls, list) and calls and isinstance(calls[0], dict) else None
     if not isinstance(call_id, str) or not call_id:
@@ -61,7 +61,8 @@ def hang_up(account, call_id: str) -> None:
 
 def permission(account, peer: str) -> dict:
     """Whether this customer can be called now, and whether they can be asked: {status, expires_at, can_call, can_ask}."""
-    reply = _request(account, "GET", "call_permissions", params={"user_wa_id": _peer(peer)})
+    who = {"recipient" if identity.is_user_id(peer) else "user_wa_id": _peer(peer)}
+    reply = _request(account, "GET", "call_permissions", params=who)
     state = reply.get("permission") if isinstance(reply.get("permission"), dict) else {}
     allowed = {
         row.get("action_name"): bool(row.get("can_perform_action"))
@@ -135,7 +136,7 @@ def _session(kind: str, sdp: str) -> dict:
 
 
 def _peer(value: str) -> str:
-    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{7,20}", value):
+    if not identity.is_user_id(value) and (not isinstance(value, str) or not re.fullmatch(r"[0-9]{7,20}", value)):
         raise CallingError("invalid_number")
     return value
 

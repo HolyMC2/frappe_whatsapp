@@ -13,6 +13,7 @@
   "failure_reason",
   "to",
   "from",
+  "wa_user_id",
   "profile_name",
   "use_template",
   "template",
@@ -105,6 +106,16 @@
    "fieldname": "from",
    "fieldtype": "Data",
    "label": "From"
+  },
+  {
+   "description": "The id WhatsApp gives the customer for this business. Not a phone number.",
+   "fieldname": "wa_user_id",
+   "fieldtype": "Data",
+   "label": "WhatsApp user ID",
+   "length": 140,
+   "no_copy": 1,
+   "read_only": 1,
+   "search_index": 1
   },
   {
    "default": "0",
@@ -345,7 +356,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-02-11 00:34:02.455955",
+ "modified": "2026-12-24 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Frappe Whatsapp",
  "name": "WhatsApp Message",

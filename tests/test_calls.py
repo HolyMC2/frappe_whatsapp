@@ -112,7 +112,8 @@ class TestDescribe(unittest.TestCase):
         with patch.object(frappe, "get_hooks", return_value=[], create=True):
             self.assertEqual(call_events.consume(scoped(value(calls=[connect()])))["reason_code"], "no_call_handler")
         handler = Mock()
-        with (patch.object(frappe, "get_hooks", return_value=["app.on_call"], create=True),
+        with (patch.object(call_events.identity, "ready", return_value=False),
+              patch.object(frappe, "get_hooks", return_value=["app.on_call"], create=True),
               patch.object(frappe, "get_attr", return_value=handler, create=True)):
             self.assertEqual(call_events.consume(scoped(value(calls=[connect()]))), {"state": "Processed"})
         self.assertEqual(handler.call_args.args[0]["call_id"], CALL)

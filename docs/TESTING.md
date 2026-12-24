@@ -20,6 +20,7 @@ unless the lane changes what a migrate applies.
 | Bench-free (`tests/`) | What it proves |
 |---|---|
 | `test_inbound.py` | webhook signatures and account matching, the Flows endpoint (POST, Meta signature, sent token), coexistence echoes, button payloads, template transport, receipt recipients, the wa_id echo |
+| `test_user_ids.py` | customers without a visible number, over Meta's own examples: receive, send, statuses, echoes, calls, shared numbers |
 | `test_outbound.py` | the native outbox gateway, the single Meta egress (`transport`), document window and session documents, the native bridge to CRM's outbox, read and typing signals, muted Data Import notices |
 | `test_accounts.py` | account health, the site-wide channel (API or wa.me), the ticket number, Flow rows |
 | `test_crm_contract.py` | every call into CRM binds to the CRM commit pinned in `.github/workflows/release-ci.yml` (`CRM_REF`); set `CRM_SOURCE` to a checkout of it |

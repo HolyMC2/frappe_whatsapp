@@ -8,6 +8,8 @@ from urllib.parse import quote
 
 import frappe
 
+from frappe_whatsapp import identity
+
 MODES = ("api", "manual", "off")
 _SETTINGS = "WhatsApp Settings"
 
@@ -110,7 +112,7 @@ def wa_digits(raw: Optional[str], region: Optional[str] = None) -> Optional[str]
 	"""International digits for wa.me (no +), or None when not diallable."""
 	if not raw:
 		return None
-	digits = re.sub(r"[^0-9]", "", str(raw))
+	digits = identity.digits(raw)
 	if len(digits) < 7:
 		return None
 	import phonenumbers

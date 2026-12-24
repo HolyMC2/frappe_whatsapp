@@ -638,7 +638,7 @@ class TestEchoAtomization(unittest.TestCase):
         data["entry"][0]["changes"][0]["field"] = "messages"
         with self.assertRaisesRegex(receipts.ReceiptError, "echo_field_mismatch"):
             self.events(data)
-        for key in ("messages", "statuses", "contacts", "history", "state_sync"):
+        for key in ("messages", "statuses", "history", "state_sync"):
             data = echo_payload()
             data["entry"][0]["changes"][0]["value"][key] = []
             with self.assertRaisesRegex(receipts.ReceiptError, "echo_ambiguous_batch"):
@@ -661,7 +661,7 @@ def process_inbound(change, handler=None, live=True):
     """Run the real consumer/hook seam against captured rows; reusable by roundtrips."""
     rows, snapshots = [], []
     account = frappe._dict(name="account-a", token="never-expose-account-token")
-    scoped = frappe._dict(change=copy.deepcopy(change), accounts=(account.name,))
+    scoped = frappe._dict(change=copy.deepcopy(change), accounts=(account.name,), business_id="waba-a")
 
     def get_doc(values, name=None):
         if values == "WhatsApp Account":

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import frappe
 
-from frappe_whatsapp import transport
+from frappe_whatsapp import identity, transport
 
 GRAPH = "https://graph.facebook.com"
 MAX_PAYLOAD_BYTES = 256 * 1024
@@ -16,6 +16,8 @@ TIMEOUT = (5, 20)
 RESPONSE_DEADLINE_SECONDS = 30
 _MEDIA = {"image", "audio", "video", "document"}
 _TYPES = _MEDIA | {"text", "reaction", "template", "interactive"}
+# Meta draws the button of these two itself: «may we call you» and «share my number».
+_QUESTIONS = {"call_permission_request", "request_contact_info"}
 # WhatsApp Message.flow_token is a Data field; a longer token is sent but not kept on the row.
 FLOW_TOKEN_FIELD_MAX = 140
 
@@ -138,7 +140,7 @@ def _retailer_id(value):
 def _interactive(value):
     _keys(value, {"type", "header", "body", "footer", "action"}, {"type", "action"})
     kind = value["type"]
-    _require(kind in {"button", "list", "flow", "catalog_message", "product", "product_list", "call_permission_request"})
+    _require(kind in {"button", "list", "flow", "catalog_message", "product", "product_list", *_QUESTIONS})
     _require(kind == "product" or "body" in value)
     if kind in {"catalog_message", "product"}:
         _require("header" not in value)
@@ -186,9 +188,9 @@ def _interactive(value):
                 if "description" in row:
                     _string(row["description"], 72, empty=True)
         _require(total <= 10)
-    elif kind == "call_permission_request":
+    elif kind in _QUESTIONS:
         _keys(value, {"type", "body", "action"}, {"type", "body", "action"})
-        _require(action == {"name": "call_permission_request"})
+        _require(action == {"name": kind})
     elif kind == "flow":
         _keys(action, {"name", "parameters"}, {"name", "parameters"})
         _require(action["name"] == "flow")
@@ -243,11 +245,13 @@ def _payload(payload, account_id, peer_id):
     _require(isinstance(payload, dict))
     kind = payload.get("type")
     _require(kind in _TYPES)
-    _keys(payload, {"messaging_product", "recipient_type", "to", "type", "context", kind},
-          {"messaging_product", "to", "type", kind})
+    # A customer who hides their number is named by their user id, in its own field.
+    address = "recipient" if identity.is_user_id(peer_id) else "to"
+    _keys(payload, {"messaging_product", "recipient_type", address, "type", "context", kind},
+          {"messaging_product", address, "type", kind})
     _require(payload["messaging_product"] == "whatsapp")
     _require(payload.get("recipient_type", "individual") == "individual")
-    _require(_number(payload["to"], 20) == _number(peer_id, 20))
+    _require(payload[address] == peer_id and (address == "recipient" or _number(peer_id, 20)))
     _number(account_id)
     if "context" in payload:
         _keys(payload["context"], {"message_id"}, {"message_id"})
@@ -331,6 +335,10 @@ def _classify(response, peer_id, deadline):
     contacts, messages = parsed.get("contacts"), parsed.get("messages")
     _require(isinstance(contacts, list) and len(contacts) == 1 and isinstance(contacts[0], dict))
     contact = contacts[0]
+    if identity.is_user_id(peer_id):
+        # No `wa_id` comes back for a user id; a shared (parent) id is echoed in `input` alone.
+        _require(contact.get("input", contact.get("user_id")) == peer_id)
+        return _accepted(messages)
     # Meta echoes the number we sent as `input` and answers with the recipient's
     # WhatsApp id as `wa_id`; they can differ for the same person (Mexican mobiles:
     # 52… sent, 521… returned). The exact echo proves the recipient; without an
@@ -338,6 +346,10 @@ def _classify(response, peer_id, deadline):
     # messages as failed, and the daily retry sent them again.
     _require(isinstance(contact.get("wa_id"), str) and re.fullmatch(r"[0-9]{1,40}", contact["wa_id"]))
     _require(contact.get("input", contact["wa_id"]) == peer_id)
+    return _accepted(messages)
+
+
+def _accepted(messages):
     _require(isinstance(messages, list) and len(messages) == 1 and isinstance(messages[0], dict))
     message_id = _identifier(messages[0].get("id"))
     _require(message_id.startswith("wamid.") and len(message_id) > 6 and not message_id.startswith(transport.DEMO_ID_PREFIX))
@@ -389,10 +401,13 @@ def project_accepted(intent, payload, *, name, whatsapp_account, reference_docty
     kind = payload.get("type")
     content = payload.get(kind) or {}
     now = frappe.utils.now_datetime()
+    hidden = identity.is_user_id(intent.peer_id)
     values = {
         "doctype": "WhatsApp Message", "name": name, "owner": actor or frappe.session.user,
         "modified_by": actor or frappe.session.user, "creation": now, "modified": now, "docstatus": 0,
-        "type": "Outgoing", "status": "Success", "to": intent.peer_id, "message_id": intent.provider_message_id,
+        "type": "Outgoing", "status": "Success", "message_id": intent.provider_message_id,
+        "to": identity.phone_of(identity.business_of(intent.account_id), intent.peer_id) if hidden else intent.peer_id,
+        **({"wa_user_id": intent.peer_id} if hidden else {}),
         "whatsapp_account": whatsapp_account, "message_type": "Manual", "content_type": "text",
         "reference_doctype": reference_doctype, "reference_name": reference_name,
     }

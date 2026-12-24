@@ -611,6 +611,10 @@ class TestPeerCandidates(unittest.TestCase):
 		self.assertEqual(window.peer_candidates("+1 555 019 4001"), ["15550194001"])
 		self.assertEqual(window.peer_candidates("447700900123"), ["447700900123"])
 
+	def test_a_user_id_is_its_own_only_spelling(self):
+		# «US.» and ten digits: reading its digits would name a phone.
+		self.assertEqual(window.peer_candidates("US.6505551234"), ["US.6505551234"])
+
 	def test_not_a_number(self):
 		for value in (None, "", "abc", "1234567", "1" * 16):
 			with self.subTest(value=value):
@@ -622,6 +626,8 @@ class TestPeerCandidates(unittest.TestCase):
 class TestEvidence(unittest.TestCase):
 	def setUp(self):
 		self.enterContext(patch.object(frappe.db, "exists", return_value=True))
+		self.enterContext(patch.object(window.identity, "business_of", return_value="WABA"))
+		self.user_ids = self.enterContext(patch.object(window.identity, "user_ids_of", return_value=[]))
 		self.sql = self.enterContext(patch.object(frappe.db, "sql"))
 
 	def test_bounds_exclude_future_and_exactly_24h_old_evidence(self):
@@ -646,6 +652,23 @@ class TestEvidence(unittest.TestCase):
 	def test_lost_revalidation_is_no_evidence(self):
 		self.sql.side_effect = [[frappe._dict(name="R1", ts=NOW - 60)], []]
 		self.assertIsNone(window.evidence("PID", "APP", "526691234567", now=NOW, lock=True))
+
+	def test_a_customer_who_now_hides_their_number_still_wrote_to_us(self):
+		self.user_ids.return_value = ["MX.77"]
+		self.sql.return_value = [frappe._dict(name="R1", ts=NOW - 60)]
+		self.assertTrue(window.evidence("PID", "APP", "5216691234567", now=NOW))
+		query, params = self.sql.call_args.args
+		self.assertIn("from_user_id", query)
+		self.assertEqual(params[2:4], ("5216691234567", "MX.77"))
+		self.assertEqual(query.count("%s"), len(params))
+
+	def test_a_user_id_is_matched_whole_and_never_as_a_number(self):
+		self.sql.return_value = [frappe._dict(name="R1", ts=NOW - 60)]
+		self.assertTrue(window.evidence("PID", "APP", "US.13491208655302741918", now=NOW))
+		query, params = self.sql.call_args.args
+		self.assertNotIn("messages[0].from'", query)
+		self.assertEqual(params[2], "US.13491208655302741918")
+		self.assertEqual(query.count("%s"), len(params))
 
 	def test_missing_identity_never_queries(self):
 		for args in (("", "APP", "52669"), ("PID", None, "52669"), ("PID", "APP", "+52669"), ("PID", "APP", None)):

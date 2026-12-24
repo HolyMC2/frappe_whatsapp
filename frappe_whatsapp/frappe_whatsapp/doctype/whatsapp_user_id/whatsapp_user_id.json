@@ -1,0 +1,102 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-24 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "description": "Which phone number belongs to each WhatsApp customer id, as Meta's signed notices say it.",
+ "field_order": [
+  "business_id",
+  "user_id",
+  "parent_user_id",
+  "replaces",
+  "column_break_person",
+  "phone",
+  "profile_name",
+  "username"
+ ],
+ "fields": [
+  {
+   "fieldname": "business_id",
+   "fieldtype": "Data",
+   "label": "WhatsApp Business Account",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "user_id",
+   "fieldtype": "Data",
+   "label": "WhatsApp user ID",
+   "read_only": 1,
+   "reqd": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "length": 140,
+   "description": "The id Meta gives this customer for this business. It is not a phone number and cannot be dialled."
+  },
+  {
+   "fieldname": "parent_user_id",
+   "fieldtype": "Data",
+   "label": "Shared user ID",
+   "read_only": 1,
+   "length": 140,
+   "description": "The id shared by linked business portfolios, when Meta sends one."
+  },
+  {
+   "fieldname": "replaces",
+   "fieldtype": "Data",
+   "label": "Earlier user ID",
+   "read_only": 1,
+   "length": 140,
+   "description": "The id this customer had before they changed their phone number."
+  },
+  {
+   "fieldname": "column_break_person",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "phone",
+   "fieldtype": "Data",
+   "label": "Phone number",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "description": "As Meta reported it. Empty while the customer hides it."
+  },
+  {
+   "fieldname": "profile_name",
+   "fieldtype": "Data",
+   "label": "Profile name",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "username",
+   "fieldtype": "Data",
+   "label": "WhatsApp username",
+   "read_only": 1,
+   "in_list_view": 1
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-24 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Frappe Whatsapp",
+ "name": "WhatsApp User ID",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "read": 1,
+   "report": 1,
+   "role": "System Manager"
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "profile_name",
+ "track_changes": 0
+}

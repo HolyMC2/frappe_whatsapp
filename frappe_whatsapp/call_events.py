@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import frappe
 from frappe.utils import convert_utc_to_system_timezone
 
+from frappe_whatsapp import identity
 from frappe_whatsapp.webhook_receipts import CALL_EVENT, ReceiptError, digest
 
 FIELD = "calls"
@@ -37,9 +38,22 @@ def consume(scoped) -> dict:
     if not handlers:
         return {"state": "Ignored", "reason_code": "no_call_handler"}
     event = describe(scoped.change["value"], account=scoped.accounts[0])
+    _remember(scoped.business_id, event)
     for handler in handlers:
         frappe.get_attr(handler)(event)
     return {"state": "Processed"}
+
+
+def _remember(business_id: str, event: dict) -> None:
+    """A call says who the customer is as a message does: a number given now serves the chat they already have, and one given before serves this call."""
+    user_id = event.get("peer_id")
+    if not identity.is_user_id(user_id) or not identity.ready():
+        return
+    phone = event["peer"] if identity.is_phone(event["peer"]) else ""
+    seen = identity.learn(business_id, user_id, phone=phone, profile_name=event["profile_name"], username=event["username"])
+    if seen.number_is_new:
+        identity.number_known(business_id, user_id, phone, event["profile_name"])
+    event["peer"] = event["peer"] or seen.phone
 
 
 def describe(value: dict, *, account: str) -> dict:
@@ -64,6 +78,7 @@ def describe(value: dict, *, account: str) -> dict:
         "peer": call.get(side) or contact.get("wa_id") or "",
         "peer_id": call.get(f"{side}_user_id") or contact.get("user_id") or "",
         "profile_name": (contact.get("profile") or {}).get("name") or "",
+        "username": (contact.get("profile") or {}).get("username") or "",
         "sdp": session.get("sdp") or "",
         "status": _word(call.get("status")), "error_code": error.get("code"),
         "at": _moment(call.get("timestamp")), "started_at": _moment(call.get("start_time")),
@@ -79,6 +94,7 @@ def permission_reply(message: dict, *, account: str, phone_id: str) -> bool:
     reply = interactive.get("call_permission_reply") or {}
     event = {
         "account": account, "phone_id": phone_id, "peer": message.get("from") or "",
+        "peer_id": message.get("from_user_id") or "",
         "allowed": reply.get("response") == "accept", "permanent": bool(reply.get("is_permanent")),
         "until": _moment(reply.get("expiration_timestamp")),
     }

@@ -6,7 +6,7 @@ import time
 
 import frappe
 
-from frappe_whatsapp import transport
+from frappe_whatsapp import identity, transport
 from frappe_whatsapp.native_outbox import GRAPH, TIMEOUT, _account, _read_json
 
 RESPONSE_DEADLINE_SECONDS = 15
@@ -28,12 +28,12 @@ def _customer_message(conversation, message_id):
     rows = frappe.db.get_values(
         "WhatsApp Message",
         {"message_id": message_id, "type": "Incoming"},
-        ["from", "whatsapp_account"],
+        ["from", "whatsapp_account", *(["wa_user_id"] if identity.is_user_id(conversation.peer_id) else [])],
         as_dict=True,
     )
     return (
         len(rows) == 1
-        and rows[0].get("from") == conversation.peer_id
+        and conversation.peer_id in (rows[0].get("from"), rows[0].get("wa_user_id"))
         and rows[0].get("whatsapp_account") == conversation.account_record
     )
 

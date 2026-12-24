@@ -7,6 +7,7 @@ import re
 import frappe
 from frappe.utils import get_datetime, now_datetime
 
+from frappe_whatsapp import identity
 from frappe_whatsapp.webhook_receipts import ReceiptError, canonical, digest
 
 
@@ -53,7 +54,8 @@ def _atom(receipt, scoped):
         _require(isinstance(messages, list) and len(messages) == 1 and isinstance(messages[0], dict))
         message = messages[0]
         _require(message["id"] == actual.event_id)
-        _require(isinstance(message["from"], str) and re.fullmatch(r"[0-9]{1,20}", message["from"]))
+        peer_id = identity.sender(message).peer
+        _require(peer_id)
         _require(isinstance(actual.account_id, str) and re.fullmatch(r"[0-9]{1,40}", actual.account_id))
         timestamp = message.get("timestamp")
         if type(timestamp) is int:
@@ -63,7 +65,7 @@ def _atom(receipt, scoped):
         _require(0 < timestamp <= 253402214400, "customer_activity_timestamp_invalid")
     except (KeyError, TypeError, ValueError, UnicodeError, AttributeError):
         raise ReceiptError("customer_activity_receipt_invalid") from None
-    return actual.account_id, message["from"], timestamp
+    return actual.account_id, peer_id, timestamp
 
 
 def consume_customer_activity(receipt, scoped):

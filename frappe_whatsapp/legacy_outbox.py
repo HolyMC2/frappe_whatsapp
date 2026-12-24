@@ -7,6 +7,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 import frappe
 
+from frappe_whatsapp import identity
 from frappe_whatsapp.transport import NotConfigured
 
 GRAPH = "graph.facebook.com"
@@ -44,7 +45,8 @@ def message_result(response, peer, deadline):
     result = _classify(response, peer, deadline)
     if result["state"] != "Accepted":
         raise LegacyMessageError(result["reason_code"], result["state"])
-    return {"messaging_product": "whatsapp", "contacts": [{"input": peer, "wa_id": peer}],
+    contact = {"input": peer, "user_id" if identity.is_user_id(peer) else "wa_id": peer}
+    return {"messaging_product": "whatsapp", "contacts": [contact],
             "messages": [{"id": result["provider_message_id"]}]}
 
 
@@ -128,7 +130,7 @@ def _route(method, url, *, data, json_body, params):
         keys = _effect_keys(key for key, value in parse_qsl(parsed.query))
         if params:
             keys.update(_effect_keys(params if isinstance(params, dict) else dict(params)))
-        if keys & {"method", "batch", "to", "recipient", "messaging_product"}:
+        if keys & {"method", "batch", "to", "recipient", "messaging_product"} and not _asks_permission(method, url, params, data, json_body):
             raise LegacySendBlocked()
         candidate = "messages" in decoded.lower().split("/")
         # Reject a batch/method override or a send body hidden behind another
@@ -174,7 +176,15 @@ def _is_call(method, url, body):
     """A voice call (frappe_whatsapp.calling): names a recipient and sends no message."""
     return (method.upper() == "POST"
             and re.fullmatch(r"https://graph\.facebook\.com/v[0-9]{1,3}\.[0-9]{1,2}/[0-9]{1,40}/calls", url) is not None
-            and set(body) == {"messaging_product", "action", "to", "session"} and body["action"] == "connect")
+            and set(body) in ({"messaging_product", "action", address, "session"} for address in ("to", "recipient"))
+            and body["action"] == "connect")
+
+
+def _asks_permission(method, url, params, data, json_body):
+    """Reading whether a customer known by their user id can be called; it names them and sends nothing."""
+    return (method.upper() == "GET" and data is None and json_body is None
+            and re.fullmatch(r"https://graph\.facebook\.com/v[0-9]{1,3}\.[0-9]{1,2}/[0-9]{1,40}/call_permissions", url) is not None
+            and isinstance(params, dict) and set(params) == {"recipient"} and identity.is_user_id(params["recipient"]))
 
 
 def _account(account, account_id, version):
@@ -229,10 +239,12 @@ def guard_transport_send(account, method, url, *, data=None, json_body=None, par
         _signal(account, body, route)
         yield frozen
         return
-    peer, kind = body.get("to"), body.get("type")
-    if (body.get("messaging_product") != "whatsapp" or not isinstance(peer, str)
-            or not re.fullmatch(r"[0-9]{1,40}", peer) or not isinstance(kind, str) or kind not in KINDS
-            or set(body) - {"messaging_product", "to", "type", "recipient_type", "context", kind}
+    address = "recipient" if "recipient" in body else "to"
+    peer, kind = body.get(address), body.get("type")
+    valid = identity.is_user_id(peer) if address == "recipient" else isinstance(peer, str) and re.fullmatch(r"[0-9]{1,40}", peer)
+    if (body.get("messaging_product") != "whatsapp" or not valid
+            or not isinstance(kind, str) or kind not in KINDS
+            or set(body) - {"messaging_product", address, "type", "recipient_type", "context", kind}
             or not isinstance(body.get(kind), list if kind == "contacts" else dict)
             or body.get("recipient_type", "individual") != "individual"):
         raise LegacySendBlocked()

@@ -120,8 +120,9 @@ def _sender(values):
         return None
     try:
         payload = json.loads(values["payload"]) if isinstance(values["payload"], str) else values["payload"]
-        sender = payload["change"]["value"]["messages"][0]["from"]
-    except (KeyError, IndexError, TypeError, ValueError):
+        message = payload["change"]["value"]["messages"][0]
+        sender = message.get("from") or message.get("from_user_id")
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError):
         return None
     return sender if isinstance(sender, str) and sender else None
 
@@ -332,6 +333,21 @@ def _rest(now, wake):
     except Exception:
         # No hint written: the next sweep reads the table.
         frappe.logger("frappe_whatsapp").warning("meta_receipt_sweep_rest_failed")
+
+
+def retry_hidden_senders(days=7):
+    """For an operator (`bench execute`): the messages of the last `days` that ran out of tries because their sender hides the number go to the sweep again; how many."""
+    names = frappe.db.sql(f"""SELECT name FROM `tab{DOCTYPE}`
+        WHERE provider='WhatsApp' AND event_type='message' AND state='Failed' AND attempts>=%s
+        AND reason_code='customer_activity_receipt_invalid' AND received_at>=%s
+        AND JSON_EXTRACT(payload, '$.change.value.messages[0].from') IS NULL
+        AND JSON_EXTRACT(payload, '$.change.value.messages[0].from_user_id') IS NOT NULL""",
+        (MAX_ATTEMPTS, now_datetime() - timedelta(days=int(days))), pluck=True)
+    for name in names:
+        frappe.db.set_value(DOCTYPE, name, {"state": "Pending", "attempts": 0, "next_attempt_at": None}, update_modified=False)
+    if names:
+        frappe.db.after_commit.add(wake_sweep)
+    return len(names)
 
 
 def sweep():

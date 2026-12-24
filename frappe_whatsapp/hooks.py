@@ -82,6 +82,10 @@ after_migrate = [
 # callables(reference_doctype, reference_name, template, attach, whatsapp_account)
 # that raise to refuse the legacy `send_template` entry point before it saves.
 
+# whatsapp_number_known: callables(event) told, inside the webhook receipt's transaction,
+# that a customer known only by their WhatsApp user id now has a phone number
+# (identity.number_known). They must not commit or send.
+
 # Uninstallation
 # ------------
 
