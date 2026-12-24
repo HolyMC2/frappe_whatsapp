@@ -9,3 +9,5 @@
 frappe_whatsapp.patches.migrate_to_multi_account
 frappe_whatsapp.patches.set_default_in_whatsapp_settings
 frappe_whatsapp.patches.unify_channel_mode
+# Meta retires each Graph API version on a date: a saved one that ended or is about to moves up, never down.
+frappe_whatsapp.patches.raise_ending_graph_version

@@ -2,6 +2,13 @@
 
 Newest entry first. An entry says what changed and why, the lane, and any migration or rollback step.
 
+## WhatsApp accounts leave Graph versions that end (lane whatsapp-version-vigente)
+
+- **Why:** Meta stops answering Graph v21.0 on 2027-01-21. Each WhatsApp Account keeps its version by hand and nothing raised it: the accounts in production were on v21.0.
+- **Change:** a patch moves an account whose version ended, or ends within six months, to v25.0 (until 2028-07-29); it never lowers one. A new account starts on v25.0 instead of empty. A test fails 90 days before that version ends.
+- **What changes in v24 and later for what we call:** the delivery notice drops its `conversation` object outside free entry windows. Nothing reads the id it left on the message.
+- **Migration:** the patch. **Rollback:** write the old version back on the account, while Meta still answers it.
+
 ## The bench CI runs what production runs (lane ci-whatsapp-produccion; no app change)
 
 - **Why:** every push to master since 2026-12-13 left `CI` red. It ran MariaDB 10.6, where a stale snapshot is not refused, so the concurrent-delivery test could not see the race it proves; and it installed the moving tip of Frappe's `version-16`, where an upstream change broke another test.
