@@ -66,6 +66,8 @@ jobs:
         with:
           repository: HolyMC2/crm
           ref: ${{ env.CRM_REF }}
+          # crm is private: its own read-only deploy key.
+          ssh-key: ${{ secrets.CRM_READ_KEY }}
           persist-credentials: false
           sparse-checkout: |
             crm/api
