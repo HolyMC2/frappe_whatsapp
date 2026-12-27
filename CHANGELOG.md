@@ -2,6 +2,12 @@
 
 Newest entry first. An entry says what changed and why, the lane, and any migration or rollback step.
 
+## Opening Sales Invoices send no WhatsApp Notification (lane saldo-inicial-no-avisa)
+
+- **Why:** an opening Sales Invoice (`is_opening = "Yes"`) imported from an old system triggered configured WhatsApp Notifications on submit and on scheduled `Days After` runs.
+- **Change:** added `is_opening_sales_invoice` in `whatsapp_notification.py` and returned early in `WhatsAppNotification.send_template_message` when `doctype == "Sales Invoice"` and `is_opening == "Yes"`. Normal Sales Invoices (`"No"` / empty) and Purchase Invoices keep their notifications.
+- **Tests:** `test_site_outbound.py::TestWhatsAppNotification::test_opening_sales_invoice_sends_no_whatsapp_notification` on a full-retail lease (observed failing without the fix, passing with it). No settings or migration. Rollback: revert.
+
 ## WhatsApp accounts leave Graph versions that end (lane whatsapp-version-vigente)
 
 - **Why:** Meta stops answering Graph v21.0 on 2027-01-21. Each WhatsApp Account keeps its version by hand and nothing raised it: the accounts in production were on v21.0.

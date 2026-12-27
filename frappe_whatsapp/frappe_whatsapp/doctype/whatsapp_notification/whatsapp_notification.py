@@ -12,6 +12,17 @@ from frappe.utils import add_to_date, nowdate, datetime
 
 from frappe_whatsapp.utils import clear_notification_cache, get_notification_schedule, get_whatsapp_account
 
+OPENING_VALUE = "Yes"
+
+
+def is_opening_sales_invoice(doc) -> bool:
+    """An opening Sales Invoice (is_opening == 'Yes') is a debt carried from another system."""
+    if not doc:
+        return False
+    doctype = doc.get("doctype") if hasattr(doc, "get") else getattr(doc, "doctype", None)
+    is_opening = doc.get("is_opening") if hasattr(doc, "get") else getattr(doc, "is_opening", None)
+    return doctype == "Sales Invoice" and is_opening == OPENING_VALUE
+
 
 class WhatsAppNotification(Document):
     """Notification."""
@@ -89,7 +100,7 @@ class WhatsAppNotification(Document):
 
     def send_template_message(self, doc: Document, phone_no=None, default_template=None, ignore_condition=False):
         """Specific to Document Event triggered Server Scripts."""
-        if self.disabled:
+        if self.disabled or is_opening_sales_invoice(doc):
             return
 
         doc_data = doc.as_dict()

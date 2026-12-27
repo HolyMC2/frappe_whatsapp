@@ -2227,6 +2227,87 @@ class TestWhatsAppNotification(IntegrationTestCase):
         result = doc.send_template_message(user)
         self.assertIsNone(result)
 
+    def test_opening_sales_invoice_sends_no_whatsapp_notification(self):
+        """Opening Sales Invoices send nothing on submit or scheduled runs; 'No' and Purchase Invoices still send."""
+        self.wamid = "wamid.notif_opening_1"
+        notif = self._make_notification(
+            notification_name="Test Notif Opening SI",
+            reference_doctype="Sales Invoice",
+            field_name="contact_mobile",
+            doctype_event="After Submit",
+        )
+        opening_si = frappe.new_doc("Sales Invoice")
+        opening_si.name = "SINV-OPEN-WA-1"
+        opening_si.contact_mobile = "919900112233"
+        opening_si.is_opening = "Yes"
+        notif.send_template_message(opening_si)
+        self.assertFalse(self.http.called)
+
+        for value in ("No", ""):
+            self.http.reset_mock()
+            normal_si = frappe.new_doc("Sales Invoice")
+            normal_si.name = f"SINV-NORM-WA-{value or 'blank'}"
+            normal_si.contact_mobile = "919900112233"
+            normal_si.is_opening = value
+            notif.send_template_message(normal_si)
+            self.assertEqual(self._sent()["to"], "919900112233")
+
+        # Purchase Invoices keep their notifications even when marked as opening.
+        self.http.reset_mock()
+        pi_notif = self._make_notification(
+            notification_name="Test Notif Opening PI",
+            reference_doctype="Purchase Invoice",
+            field_name="contact_mobile",
+            doctype_event="After Submit",
+        )
+        opening_pi = frappe.new_doc("Purchase Invoice")
+        opening_pi.name = "PINV-OPEN-WA-1"
+        opening_pi.contact_mobile = "919900112244"
+        opening_pi.is_opening = "Yes"
+        pi_notif.send_template_message(opening_pi)
+        self.assertEqual(self._sent()["to"], "919900112244")
+
+        # Days After path reads documents from the database and calls send_template_message.
+        self.http.reset_mock()
+        days_notif = self._make_notification(
+            notification_name="Test Notif Opening Days After",
+            reference_doctype="Sales Invoice",
+            field_name="contact_mobile",
+            doctype_event="Days After",
+        )
+        days_notif.date_changed = "due_date"
+        days_notif.days_in_advance = 1
+        docs_by_name = {
+            "SINV-DAY-OPEN": opening_si,
+            "SINV-DAY-NORM": normal_si,
+        }
+        normal_si.is_opening = "No"
+        normal_si.contact_mobile = "919900112255"
+        real_get_all = frappe.get_all
+        real_get_doc = frappe.get_doc
+        with (
+            patch.object(
+                frappe,
+                "get_all",
+                side_effect=lambda *a, **kw: [
+                    frappe._dict(name="SINV-DAY-OPEN"),
+                    frappe._dict(name="SINV-DAY-NORM"),
+                ]
+                if a and a[0] == "Sales Invoice"
+                else real_get_all(*a, **kw),
+            ),
+            patch.object(
+                frappe,
+                "get_doc",
+                side_effect=lambda *a, **kw: docs_by_name[a[1]]
+                if len(a) >= 2 and a[0] == "Sales Invoice" and a[1] in docs_by_name
+                else real_get_doc(*a, **kw),
+            ),
+        ):
+            days_notif.get_documents_for_today()
+        self.assertEqual(self.http.call_count, 1)
+        self.assertEqual(self._sent()["to"], "919900112255")
+
     def test_scheduler_event_notification(self):
         """Test creating a scheduler event notification."""
         doc = frappe.get_doc({
