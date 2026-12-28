@@ -131,6 +131,7 @@ _NEED = {
 	"poner": "",  # path: keep this template, or None for no choice (called with `template` and `args`)
 	"claves": [],  # further tokens the function can fill in another template
 	"exacta": False,  # the function fills its variables by position: another template needs as many
+	"estricta": False,  # it does not send one that Meta moved to marketing
 }
 _MAX_BODY = 1024
 
