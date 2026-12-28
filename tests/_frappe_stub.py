@@ -144,6 +144,7 @@ def _build():
         add_to_date=add_to_date,
         cint=cint,
         convert_utc_to_system_timezone=_tripwire("utils.convert_utc_to_system_timezone"),
+        cstr=lambda value: "" if value is None else str(value),
         datetime=datetime,
         escape_html=_tripwire("utils.escape_html"),
         get_datetime=get_datetime,
@@ -192,9 +193,15 @@ def _build():
 
     document = _module("frappe.model.document", Document=Document)
     naming = _module("frappe.model.naming", make_autoname=_tripwire("model.naming.make_autoname"))
+    delete_doc = _module(
+        "frappe.model.delete_doc",
+        check_if_doc_is_dynamically_linked=_tripwire("model.delete_doc.check_if_doc_is_dynamically_linked"),
+        check_if_doc_is_linked=_tripwire("model.delete_doc.check_if_doc_is_linked"),
+    )
     model = _module(
         "frappe.model",
         default_fields=("doctype", "name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"),
+        delete_doc=delete_doc,
         document=document,
         naming=naming,
         numeric_fieldtypes=("Currency", "Int", "Long Int", "Float", "Percent", "Check"),
@@ -251,7 +258,7 @@ def _build():
     )
     frappe.__path__ = []  # a package, so `import frappe.utils` resolves through sys.modules
     for name in (
-        "cache", "clear_document_cache", "delete_doc", "enqueue_doc", "get_all", "get_cached_doc", "get_doc",
+        "cache", "clear_document_cache", "delete_doc", "enqueue", "enqueue_doc", "get_all", "get_cached_doc", "get_doc",
         "get_attr", "get_hooks", "get_installed_apps", "get_meta", "get_roles", "get_single", "get_site_path", "get_traceback", "has_permission",
         "log_error", "new_doc", "only_for", "publish_realtime", "safe_eval", "set_user",
     ):
@@ -269,6 +276,7 @@ def _build():
         "frappe.integrations": integrations,
         "frappe.integrations.utils": integrations_utils,
         "frappe.model": model,
+        "frappe.model.delete_doc": delete_doc,
         "frappe.model.document": document,
         "frappe.model.naming": naming,
         "frappe.tests": tests,

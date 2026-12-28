@@ -350,7 +350,7 @@ class WhatsAppMessage(Document):
                 template_parameters.append(result.values[key])
             self.template_parameters = json.dumps(template_parameters)
         elif template.sample_values:
-            field_names = template.field_names.split(",") if template.field_names else template.sample_values.split(",")
+            field_names = template.field_names.split(",") if template.field_names else template_vars.samples(template.sample_values)
 
             if self.body_param is not None:
                 params = list(json.loads(self.body_param).values())

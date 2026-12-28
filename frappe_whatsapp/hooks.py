@@ -150,6 +150,7 @@ scheduler_events = {
     ],
     "daily_long": [
         "frappe_whatsapp.utils.trigger_whatsapp_notifications_daily_long",
+        "frappe_whatsapp.template_sync.daily",
     ],
     "weekly": [
         "frappe_whatsapp.utils.trigger_whatsapp_notifications_weekly",

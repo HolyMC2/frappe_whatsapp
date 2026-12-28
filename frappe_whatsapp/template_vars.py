@@ -113,14 +113,69 @@ def context_keys(doctype: str) -> dict[str, str]:
 	return keys
 
 
-def default_mappings() -> dict[str, str]:
-	out: dict[str, str] = {}
+# What an app may declare about a template in `whatsapp_template_defaults`, besides its variables.
+_NEED = {
+	"variables": "",  # tokens for {{1}}, {{2}}…, comma-joined or a list
+	"funcion": "",  # the function that sends it, in the business's words
+	"prendida": "",  # path: is that function on? (called with `args`)
+	"args": {},
+	"ajuste": None,  # (doctype, field, key): where the chosen template is kept; key for a map or a table row
+	"categoria": "UTILITY",
+	"encabezado": "",  # "", TEXT, DOCUMENT or IMAGE
+	"botones": [],  # rows of WhatsApp Button
+	"textos": {},  # {language: body}
+	"ejemplos": [],  # one per variable
+	"esperan": "",  # path: how many messages it would have sent lately (called with `args`)
+	"tambien": [],  # other names known to say the same
+}
+
+
+def _declared() -> dict[str, dict | str]:
+	out: dict[str, dict | str] = {}
 	for path in frappe.get_hooks("whatsapp_template_defaults") or []:
 		try:
 			out.update(frappe.get_attr(path) or {})
 		except Exception:
 			frappe.log_error(title=f"whatsapp_template_defaults: cannot load {path}", message=frappe.get_traceback())
 	return out
+
+
+def _tokens_text(entry) -> str:
+	tokens = entry.get("variables") if isinstance(entry, dict) else entry
+	return ",".join(tokens) if isinstance(tokens, list | tuple) else (tokens or "")
+
+
+def default_mappings() -> dict[str, str]:
+	"""{template name: its variables' tokens, comma-joined}."""
+	return {name: _tokens_text(entry) for name, entry in _declared().items()}
+
+
+def needs() -> dict[str, dict]:
+	"""{template name: every key of _NEED} for the templates declared with the function that sends them."""
+	return {
+		name: {**_NEED, **entry, "variables": parse_tokens(_tokens_text(entry))}
+		for name, entry in _declared().items()
+		if isinstance(entry, dict) and entry.get("funcion")
+	}
+
+
+def samples(raw: Optional[str]) -> list[str]:
+	"""A template's example values: a JSON list, or the older comma-joined text."""
+	text = str(raw or "").strip()
+	if text.startswith("["):
+		try:
+			values = json.loads(text)
+		except ValueError:
+			values = None
+		if isinstance(values, list):
+			return [str(v) for v in values]
+	return [v.strip() for v in text.split(",")] if text else []
+
+
+def samples_text(values) -> Optional[str]:
+	"""The example values as `sample_values` keeps them: one may carry a comma."""
+	values = [str(v) for v in values or []]
+	return json.dumps(values, ensure_ascii=False) if values else None
 
 
 def default_for(row) -> Optional[str]:

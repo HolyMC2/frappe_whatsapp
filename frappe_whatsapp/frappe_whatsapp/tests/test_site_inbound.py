@@ -214,7 +214,9 @@ class TestWebhookHelpers(IntegrationTestCase):
             "event": "APPROVED",
             "message_template_id": "webhook_tmpl_id_123",
         }
-        update_template_status(data, ("Test WA Webhook Account",))
+        with patch("frappe_whatsapp.template_sync._ask_meta") as ask:
+            update_template_status(data, ("Test WA Webhook Account",))
+        self.assertEqual(ask.call_args.args[0], template_name)
 
         status = frappe.db.get_value("WhatsApp Templates", {"id": "webhook_tmpl_id_123"}, "status")
         self.assertEqual(status, "APPROVED")
@@ -537,7 +539,7 @@ class TestWebhookEndpoint(IntegrationTestCase):
         }
         frappe.local.form_dict = frappe._dict(payload)
 
-        with patch("frappe_whatsapp.utils.webhook.frappe.request", mock_request):
+        with patch("frappe_whatsapp.utils.webhook.frappe.request", mock_request), patch("frappe_whatsapp.template_sync._ask_meta"):
             from frappe_whatsapp.utils.webhook import webhook
             webhook()
 

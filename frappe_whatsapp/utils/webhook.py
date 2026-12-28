@@ -1,7 +1,7 @@
 """Webhook."""
 import frappe
 
-from frappe_whatsapp import identity, transport
+from frappe_whatsapp import identity, template_sync, transport
 import json
 import re
 import requests
@@ -124,7 +124,7 @@ def consume_receipt(receipt):
 
 	if payload["change"]["field"] == call_events.FIELD:
 		return call_events.consume(scopes[0])
-	if payload["change"]["field"] not in {"messages", "message_template_status_update"}:
+	if payload["change"]["field"] not in {"messages", *template_sync.EVENTS}:
 		return {"state": "Ignored", "reason_code": "unsupported_event"}
 	activity = None
 	# Known before the conversation is looked up: the same customer may already have one
@@ -507,18 +507,15 @@ def process_change(scoped):
 
 def update_status(data, accounts):
 	"""Update status hook."""
-	if data.get("field") == "message_template_status_update":
-		update_template_status(data['value'], accounts)
+	if data.get("field") in template_sync.EVENTS:
+		template_sync.hear(data["field"], data["value"], accounts)
 
 	elif data.get("field") == "messages":
 		update_message_status(data['value'], accounts)
 
 def update_template_status(data, accounts):
 	"""Template IDs are scoped to this authenticated WABA's accounts."""
-	for name in frappe.get_all("WhatsApp Templates", filters={
-		"id": data.get("message_template_id"), "whatsapp_account": ["in", accounts],
-	}, pluck="name"):
-		frappe.db.set_value("WhatsApp Templates", name, "status", data.get("event"))
+	template_sync.hear(template_sync.STATUS_EVENT, data, accounts)
 
 
 def update_message_status(data, accounts):

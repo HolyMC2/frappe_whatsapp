@@ -2,6 +2,13 @@
 
 Newest entry first. An entry says what changed and why, the lane, and any migration or rollback step.
 
+## The site hears what Meta does with its templates (lane plantillas-que-hacen-falta, with doco, doco_marketing, taller and crm)
+
+- **Why:** the sync read only the first page, the first language of a name and the first account that worked, and a template Meta paused, moved to marketing or dropped was noticed when a notice failed.
+- **Change:** `template_sync.py` reads every page of every account daily and matches by Meta's id, then name and language; one Meta no longer lists becomes `MISSING`, only after a whole read. State, category and quality events write the row, ask Meta for the state now (events come late, twice or out of order) and call the new hook `whatsapp_template_changed(name, before, after)`.
+- **Change:** `whatsapp_template_defaults` also takes a dict saying which function sends the template (`template_vars.needs()`); samples are kept as JSON and the comma form is still read; codes and document headers can be asked for; deleting checks the links before Meta and deletes one language, not all; `retire()` puts one away and back.
+- **Tests:** `tests/test_templates.py`, `test_site_outbound.py`, `test_site_inbound.py`. Migration: three read-only fields on WhatsApp Templates. Rollback: revert.
+
 ## Opening Sales Invoices send no WhatsApp Notification (lane saldo-inicial-no-avisa)
 
 - **Why:** an opening Sales Invoice (`is_opening = "Yes"`) imported from an old system triggered configured WhatsApp Notifications on submit and on scheduled `Days After` runs.

@@ -1449,6 +1449,35 @@ class TestWhatsAppTemplates(IntegrationTestCase):
         result = fetch()
         self.assertEqual(result, "Successfully fetched templates from meta")
 
+        # its English and Spanish are two records, and one Meta stops listing is no longer usable
+        gone = self._make_template_without_hooks(template_name="test_tmpl_gone")
+        frappe.db.set_value("WhatsApp Templates", gone.name, "creation", "2026-01-01")
+        first = mock_get.return_value["data"][0]
+        first["components"][0]["example"] = {"body_text": [["Ana, sí"]]}
+        mock_get.return_value["data"].append({**first, "language": "es_MX", "id": "fetched_tmpl_id_es"})
+        fetch()
+        rows = frappe.get_all(
+            "WhatsApp Templates", filters={"actual_name": "test_tmpl_fetched"},
+            fields=["name", "id", "language_code", "sample_values"], order_by="language_code",
+        )
+        self.assertEqual([(r.name, r.id, r.language_code) for r in rows], [
+            ("test_tmpl_fetched-en", "fetched_tmpl_id", "en"),
+            ("test_tmpl_fetched__es_MX-es_MX", "fetched_tmpl_id_es", "es_MX"),
+        ])
+        self.assertEqual({r.sample_values for r in rows}, {'["Ana, sí"]'})
+        self.assertEqual(frappe.db.get_value("WhatsApp Templates", gone.name, "status"), "MISSING")
+
+    @patch("frappe_whatsapp.transport.make_request")
+    def test_a_template_a_message_used_is_not_deleted_at_meta(self, mock_request):
+        doc = self._make_template_without_hooks(template_name="test_tmpl_used")
+        message = frappe.get_doc({"doctype": "WhatsApp Message", "type": "Outgoing", "to": "5215550000001", "template": doc.name,
+                                  "message": "x", "content_type": "text"})
+        message.db_insert()
+        with self.assertRaises(frappe.LinkExistsError):
+            doc.delete()
+        mock_request.assert_not_called()
+        frappe.db.delete("WhatsApp Message", {"name": message.name})
+
     def test_upsert_doc_without_hooks(self):
         """Test upsert_doc_without_hooks inserts and updates correctly."""
         from frappe_whatsapp.frappe_whatsapp.doctype.whatsapp_templates.whatsapp_templates import upsert_doc_without_hooks

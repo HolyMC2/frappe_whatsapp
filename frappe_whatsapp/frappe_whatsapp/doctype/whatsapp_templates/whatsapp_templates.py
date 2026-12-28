@@ -4,14 +4,20 @@
 # For license information, please see license.txt
 import json
 import frappe
-import magic
 import requests
 from frappe import _, throw
 from frappe.model.document import Document
-from frappe_whatsapp import transport
-from frappe.desk.form.utils import get_pdf_link
+from frappe_whatsapp import template_sync, template_vars, transport
+from frappe.model.delete_doc import check_if_doc_is_dynamically_linked, check_if_doc_is_linked
 
 from frappe_whatsapp.utils import get_whatsapp_account
+
+
+def _mime(content) -> str:
+    import magic
+
+    return magic.Magic(mime=True).from_buffer(content)
+
 
 class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-committing-other-method -- get_settings() sets self._token/_url/_version/_business_id/_app_id/_headers as in-memory scratch for the outbound Meta HTTP call; they are not DocType fields and must not be persisted
     """Create whatsapp template."""
@@ -23,9 +29,7 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
         return (self.get("channel_scope") or "") == "freeform"
 
     def validate(self):
-        from frappe_whatsapp.template_vars import apply_default_mapping
-
-        apply_default_mapping(self)
+        template_vars.apply_default_mapping(self)
         if self.is_freeform():
             # No account, no language round-trip, no Meta update: a freeform body
             # is rendered locally by the composer and tapped by a human.
@@ -65,8 +69,7 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
             file_length = remote_file_data['file_size']
         else:
             file_content = self._read_local_file(file)
-            mime = magic.Magic(mime=True)
-            file_type = mime.from_buffer(file_content)
+            file_type = _mime(file_content)
             file_length = len(file_content)
 
         payload = {
@@ -99,8 +102,7 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
                 file_type = content_type
             else:
                 # Fallback to magic detection from content
-                mime = magic.Magic(mime=True)
-                file_type = mime.from_buffer(file_content)
+                file_type = _mime(file_content)
             
             return {
                 'file_content': file_content,
@@ -154,48 +156,8 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
             "name": self.actual_name,
             "language": self.language_code,
             "category": self.category,
-            "components": [],
+            "components": self.components(),
         }
-
-        body = {
-            "type": "BODY",
-            "text": self.template,
-        }
-        if self.sample_values:
-            body.update({"example": {"body_text": [self.sample_values.split(",")]}})
-
-        data["components"].append(body)
-        if self.header_type:
-            data["components"].append(self.get_header())
-
-        # add footer
-        if self.footer:
-            data["components"].append({"type": "FOOTER", "text": self.footer})
-
-        # add buttons
-        if self.buttons:
-            button_block = {"type": "BUTTONS", "buttons": []}
-            for btn in self.buttons:
-                b = {"type": btn.button_type, "text": btn.button_label}
-
-                if btn.button_type == "Visit Website":
-                    b["type"] = "URL"
-                    b["url"] = btn.website_url
-                    if btn.url_type == "Dynamic" and btn.example_url:
-                        b["example"] = btn.example_url.split(",")
-                elif btn.button_type == "Call Phone":
-                    b["type"] = "PHONE_NUMBER"
-                    b["phone_number"] = btn.phone_number
-                elif btn.button_type == "Quick Reply":
-                    b["type"] = "QUICK_REPLY"
-                elif btn.button_type == "Multi-Product Message":
-                    b["type"] = "MPM"
-                elif btn.button_type == "Catalog":
-                    b["type"] = "CATALOG"
-
-                button_block["buttons"].append(b)
-
-            data["components"].append(button_block)
 
         try:
             response = transport.api(
@@ -207,6 +169,7 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
             )
             self.id = response["id"]  # nosemgrep: frappe-modifying-but-not-committing
             self.status = response["status"]  # nosemgrep: frappe-modifying-but-not-committing
+            self.status_changed_on = frappe.utils.now_datetime()  # nosemgrep: frappe-modifying-but-not-committing
             self.db_update()
         except transport.NotConfigured:
             # Fail-closed guard fired BEFORE any HTTP, so there is no
@@ -222,48 +185,51 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
                 title=res.get("error_user_title", "Error"),
             )
 
+    def components(self) -> list[dict]:
+        """The template as Meta reads it."""
+        if self.category == "AUTHENTICATION":
+            # Meta writes a code's words itself, in the template's language
+            return [
+                {"type": "BODY", "add_security_recommendation": True},
+                {"type": "BUTTONS", "buttons": [{"type": "OTP", "otp_type": "COPY_CODE"}]},
+            ]
+        body = {"type": "BODY", "text": self.template}
+        if values := template_vars.samples(self.sample_values):
+            body["example"] = {"body_text": [values]}
+        out = [body]
+        if self.header_type:
+            out.append(self.get_header())
+        if self.footer:
+            out.append({"type": "FOOTER", "text": self.footer})
+        if self.buttons:
+            out.append({"type": "BUTTONS", "buttons": [self._button(btn) for btn in self.buttons]})
+        return out
+
+    @staticmethod
+    def _button(btn) -> dict:
+        b = {"type": btn.button_type, "text": btn.button_label}
+        if btn.button_type == "Visit Website":
+            b["type"] = "URL"
+            b["url"] = btn.website_url
+            if btn.url_type == "Dynamic" and btn.example_url:
+                b["example"] = btn.example_url.split(",")
+        elif btn.button_type == "Call Phone":
+            b["type"] = "PHONE_NUMBER"
+            b["phone_number"] = btn.phone_number
+        elif btn.button_type == "Quick Reply":
+            b["type"] = "QUICK_REPLY"
+        elif btn.button_type == "Multi-Product Message":
+            b["type"] = "MPM"
+        elif btn.button_type == "Catalog":
+            b["type"] = "CATALOG"
+        return b
+
     def update_template(self):
         """Update template to meta."""
         if self.is_freeform():
             return
         self.get_settings()
-        data = {"components": []}
-
-        body = {
-            "type": "BODY",
-            "text": self.template,
-        }
-        if self.sample_values:
-            body.update({"example": {"body_text": [self.sample_values.split(",")]}})
-        data["components"].append(body)
-        if self.header_type:
-            data["components"].append(self.get_header())
-        if self.footer:
-            data["components"].append({"type": "FOOTER", "text": self.footer})
-        if self.buttons:
-            button_block = {"type": "BUTTONS", "buttons": []}
-            for btn in self.buttons:
-                b = {"type": btn.button_type, "text": btn.button_label}
-
-                if btn.button_type == "Visit Website":
-                    b["type"] = "URL"
-                    b["url"] = btn.website_url
-                    if btn.url_type == "Dynamic" and btn.example_url:
-                        b["example"] = btn.example_url.split(",")
-                elif btn.button_type == "Call Phone":
-                    b["type"] = "PHONE_NUMBER"
-                    b["phone_number"] = btn.phone_number
-                elif btn.button_type == "Quick Reply":
-                    b["type"] = "QUICK_REPLY"
-                elif btn.button_type == "Multi-Product Message":
-                    b["type"] = "MPM"
-                    # MPM buttons often require additional fields like catalog_id
-                elif btn.button_type == "Catalog":
-                    b["type"] = "CATALOG"
-
-                button_block["buttons"].append(b)
-
-            data["components"].append(button_block)
+        data = {"components": self.components()}
 
         try:
             # post template to meta for update
@@ -302,8 +268,17 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
     def on_trash(self):
         if self.is_freeform():
             return
+        if not self.flags.force_delete:
+            # Meta cannot give a template back, so what still points at it is asked before, not after
+            check_if_doc_is_linked(self)
+            check_if_doc_is_dynamically_linked(self)
+        if self.status == template_sync.MISSING:
+            return
         self.get_settings()
         url = f"{self._url}/{self._version}/{self._business_id}/message_templates?name={self.actual_name}"
+        if self.id:
+            # by its name alone Meta deletes every language of it
+            url += f"&hsm_id={self.id}"
         try:
             transport.api(self.whatsapp_account, "DELETE", url, headers=self._headers)
         except transport.NotConfigured:
@@ -333,149 +308,22 @@ class WhatsAppTemplates(Document):  # nosemgrep: frappe-modifying-but-not-commit
                 samples = self.sample.split(", ")
                 header.update({"example": {"header_text": samples}})
         else:
-            pdf_link = ''
-            if not self.sample:
-                key = frappe.get_doc(self.doctype, self.name).get_document_share_key()
-                link = get_pdf_link(self.doctype, self.name)
-                pdf_link = f"{frappe.utils.get_url()}{link}&key={key}"
+            if not getattr(self, "_media_id", None):
+                throw(_("A template with a {0} header needs an example file.").format(self.header_type.lower()))
             header.update({"example": {"header_handle": [self._media_id]}})
 
         return header
 
 @frappe.whitelist(methods=["POST"])
 def fetch():
-    """Fetch templates from meta."""
-    """Later improve this code to pass a whatsapp account remove the js funcation so that it is called from whatsapp account doctype """
+    """Read the templates of every connected account from Meta."""
     frappe.has_permission("WhatsApp Templates", "write", throw=True)
-    whatsapp_accounts = frappe.get_all('WhatsApp Account', filters={'status': 'Active'}, fields=['name', 'token', 'url', 'version', 'business_id'])
-
-    for account in whatsapp_accounts:
-        # get credentials
-        token = frappe.get_doc("WhatsApp Account", account.name).get_password("token")
-        url = account.url
-        version = account.version
-        business_id = account.business_id
-
-        headers = {"authorization": f"Bearer {token}", "content-type": "application/json"}
-
-        try:
-            response = transport.api(
-                account.name,
-                "GET",
-                f"{url}/{version}/{business_id}/message_templates",
-                headers=headers,
-            )
-
-            for template in response["data"]:
-                # set flag to insert or update
-                flags = 1
-                if frappe.db.exists("WhatsApp Templates", {"actual_name": template["name"]}):
-                    doc = frappe.get_doc("WhatsApp Templates", {"actual_name": template["name"]})
-                else:
-                    flags = 0
-                    doc = frappe.new_doc("WhatsApp Templates")
-                    doc.template_name = template["name"]
-                    doc.actual_name = template["name"]
-
-                doc.status = template["status"]
-                doc.language_code = template["language"]
-                doc.category = template["category"]
-                doc.id = template["id"]
-                doc.whatsapp_account = account.name
-
-                # update components
-                for component in template["components"]:
-
-                    # update header
-                    if component["type"] == "HEADER":
-                        doc.header_type = component["format"]
-
-                        # if format is text update sample text
-                        if component["format"] == "TEXT":
-                            doc.header = component["text"]
-                    # Update footer text
-                    elif component["type"] == "FOOTER":
-                        doc.footer = component["text"]
-
-                    # update template text
-                    elif component["type"] == "BODY":
-                        doc.template = component["text"]
-                        if component.get("example"):
-    			            # Check if 'body_text' exists before trying to access it
-                            if component["example"].get("body_text"):
-                                doc.sample_values = ",".join(
-            	                    component["example"]["body_text"][0]
-                    	        )
-
-                    # Update buttons
-                    elif component["type"] == "BUTTONS":
-                        doc.set("buttons", [])
-                        frappe.db.delete("WhatsApp Button", {"parent": doc.name, "parenttype": "WhatsApp Templates"})
-                        typeMap = {
-                            "URL": "Visit Website",
-                            "PHONE_NUMBER": "Call Phone",
-                            "QUICK_REPLY": "Quick Reply",
-                            "FLOW": "Flow",
-                            "MPM": "Multi-Product Message",
-                            "CATALOG": "Catalog"
-                        }
-
-                        for i, button in enumerate(component.get("buttons", []), start=1):
-                            btn_type_raw = button.get("type")
-                            if btn_type_raw not in typeMap:
-                                frappe.log_error("WhatsApp Fetch Error", f"Unknown WhatsApp Button Type: {btn_type_raw}")
-                                continue
-
-                            btn = {}
-                            btn["button_type"] = typeMap[button["type"]]
-                            btn["button_label"] = button.get("text")
-                            btn["sequence"] = i
-
-                            if button["type"] == "URL":
-                                btn["website_url"] = button.get("url")
-                                if "{{" in btn["website_url"]:
-                                    btn["url_type"] = "Dynamic"
-                                else:
-                                    btn["url_type"] = "Static"
-
-                                if button.get("example"):
-                                    btn["example_url"] = ",".join(button["example"])
-                            elif button["type"] == "PHONE_NUMBER":
-                                btn["phone_number"] = button.get("phone_number")
-                            elif button["type"] == "FLOW":
-                                btn["flow"] = button.get("flow")
-
-                            doc.append("buttons", btn)
-
-                # Hooks are skipped here, so the shipped variable mapping is applied
-                # explicitly (only when the row has none).
-                from frappe_whatsapp.template_vars import apply_default_mapping
-
-                apply_default_mapping(doc)
-                upsert_doc_without_hooks(doc, "WhatsApp Button", "buttons")
-
-        except Exception as e:
-            # Check if frappe.flags.integration_request is set and has a .json() method
-            if hasattr(frappe.flags.integration_request, 'json'):
-                try:
-                    res = frappe.flags.integration_request.json().get("error", {})
-                    error_message = res.get("error_user_msg", res.get("message"))
-                    frappe.throw(
-                        msg=error_message,
-                        title=res.get("error_user_title", "Error"),
-                    )
-                except (json.JSONDecodeError, KeyError):
-                    # Handle cases where the response is not valid JSON or lacks the 'error' key
-                    frappe.throw(f"An unexpected error occurred while fetching templates: {e}")
-            else:
-                # Handle cases where frappe.flags.integration_request doesn't exist or isn't a proper response object
-                frappe.throw(f"An unexpected server error occurred: {e}")
-
-    # Outside the loop. This return used to sit INSIDE it, so only the first
-    # Active account was ever synced and the rest were silently skipped —
-    # harmless-looking until Demo mode arrived: a Demo account sorted first
-    # returns an empty catalogue and exits "Successfully fetched", killing
-    # template sync for every LIVE account on the site.
+    report = template_sync.sync()
+    if report["failed"]:
+        lines = "<br>".join(f"{frappe.utils.escape_html(a)}: {frappe.utils.escape_html(why)}" for a, why in report["failed"].items())
+        if not report["read"]:
+            frappe.throw(lines, title=_("WhatsApp did not answer"))
+        return _("Templates read from Meta, except for these accounts:") + "<br>" + lines
     return "Successfully fetched templates from meta"
 
 
