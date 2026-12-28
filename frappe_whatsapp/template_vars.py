@@ -127,7 +127,12 @@ _NEED = {
 	"ejemplos": [],  # one per variable
 	"esperan": "",  # path: how many messages it would have sent lately (called with `args`)
 	"tambien": [],  # other names known to say the same
+	"usa": "",  # path: the template it uses today, when `ajuste` alone does not say (called with `args`)
+	"poner": "",  # path: keep this template, or None for no choice (called with `template` and `args`)
+	"claves": [],  # further tokens the function can fill in another template
+	"exacta": False,  # the function fills its variables by position: another template needs as many
 }
+_MAX_BODY = 1024
 
 
 def _declared() -> dict[str, dict | str]:
@@ -157,6 +162,24 @@ def needs() -> dict[str, dict]:
 		for name, entry in _declared().items()
 		if isinstance(entry, dict) and entry.get("funcion")
 	}
+
+
+def need_problems(name: str, need: dict) -> list[str]:
+	"""What Meta or the filling would refuse in a declared need: each app checks its own texts with it."""
+	count = len(parse_tokens(_tokens_text(need)))
+	out = []
+	if len(need.get("ejemplos") or []) != count:
+		out.append(f"{name}: one sample per variable")
+	if not need.get("textos"):
+		out.append(f"{name}: no text to create it with")
+	for language, text in (need.get("textos") or {}).items():
+		if placeholders(text) != list(range(1, count + 1)):
+			out.append(f"{name} {language}: its variables are not 1 to {count}")
+		if re.search(r"^\W*\{\{\d+\}\}|\{\{\d+\}\}\W*$", text.strip()):
+			out.append(f"{name} {language}: a variable opens or closes the text")
+		if len(text) > _MAX_BODY:
+			out.append(f"{name} {language}: longer than {_MAX_BODY}")
+	return out
 
 
 def samples(raw: Optional[str]) -> list[str]:

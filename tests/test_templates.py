@@ -310,6 +310,19 @@ class Contract(unittest.TestCase):
         self.assertEqual(list(needs), ["nuevo"])
         self.assertEqual((needs["nuevo"]["variables"], needs["nuevo"]["categoria"], needs["nuevo"]["ajuste"]), (["a", "b"], "UTILITY", None))
 
+    def test_a_need_says_what_meta_would_refuse_in_its_texts(self):
+        good = {"variables": "a,b", "ejemplos": ["Ana", "7"], "textos": {"es": "Hola {{1}}, tu folio {{2}} está listo."}}
+        self.assertEqual(template_vars.need_problems("aviso", good), [])
+        bad = {"variables": ["a", "b"], "ejemplos": ["Ana"], "textos": {
+            "es": "{{1}}, tu folio {{2}} está listo.", "en": "Hi {{1}}, your ticket is {{2}}.", "pt": "Oi {{1}}, pronto."}}
+        self.assertEqual(template_vars.need_problems("aviso", bad), [
+            "aviso: one sample per variable",
+            "aviso es: a variable opens or closes the text",
+            "aviso en: a variable opens or closes the text",
+            "aviso pt: its variables are not 1 to 2",
+        ])
+        self.assertEqual(template_vars.need_problems("vacio", {"variables": ""}), ["vacio: no text to create it with"])
+
 
 class Payload(unittest.TestCase):
     """What is asked of Meta, with nothing sent."""
